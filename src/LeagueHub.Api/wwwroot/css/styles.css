@@ -520,17 +520,7 @@ h2 {
   font-weight: 650;
 }
 
-/* ---------- Lista lig: zwijanie, wyszukiwanie, osobne przewijanie ---------- */
-#leagues.collapsed {
-  min-height: 0;
-  align-self: start;
-}
-
-#leagues.collapsed .panel-heading {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
+/* ---------- Wyszukiwanie lig i przewijane listy paneli ---------- */
 .league-filters {
   display: flex;
   flex-wrap: wrap;
@@ -570,11 +560,24 @@ h2 {
   accent-color: var(--accent);
 }
 
+/* Listy w panelach (ligi, terminarz, wyniki, drużyny, tabela) przewijają się niezależnie od strony. */
 .scroll-list {
   max-height: 420px;
-  overflow-y: auto;
+  overflow: auto;
   padding-right: 4px;
   overscroll-behavior: contain;
+}
+
+/* Tabela przewija się w kontenerze listy; nagłówek kolumn zostaje widoczny. */
+.scroll-list .table-wrap {
+  overflow: visible;
+}
+
+.scroll-list .table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 
 .list-button {

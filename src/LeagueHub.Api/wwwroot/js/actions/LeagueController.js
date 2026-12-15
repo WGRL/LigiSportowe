@@ -7,10 +7,6 @@ export class LeagueController extends Controller {
     const { state, api, loader } = this;
     return {
       "select-league": ({ id }) => loader.selectLeague(id),
-      "toggle-leagues": () => {
-        state.leaguesCollapsed = !state.leaguesCollapsed;
-        this.view.leagues.render();
-      },
       "new-league": () => this.#leagueForm("Nowa liga", {}, async (d) => {
         const { id } = await api("/api/leagues", "POST", d);
         state.leagues = await api("/api/leagues");

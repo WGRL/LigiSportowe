@@ -54,19 +54,13 @@
       <section id="leagues" class="panel">
         <div class="panel-heading">
           <div><p class="section-kicker">Rozgrywki</p><h2>Ligi</h2></div>
-          <span class="toolbar">
-            <button class="icon-button" type="button" data-action="new-league" aria-label="Dodaj ligę" hidden>+</button>
-            <button id="leagues-toggle" class="icon-button" type="button" data-action="toggle-leagues"
-              aria-controls="leagues-body" aria-expanded="true" aria-label="Zwiń listę lig">▴</button>
-          </span>
+          <button class="icon-button" type="button" data-action="new-league" aria-label="Dodaj ligę" hidden>+</button>
         </div>
-        <div id="leagues-body">
-          <div class="league-filters">
-            <input id="league-search" type="search" placeholder="Szukaj: nazwa, dyscyplina, organizator" aria-label="Szukaj ligi">
-            <label id="league-mine-label" class="checkbox-inline" hidden><input id="league-mine" type="checkbox"> Moje ligi</label>
-          </div>
-          <div id="league-list" class="scroll-list"></div>
+        <div class="league-filters">
+          <input id="league-search" type="search" placeholder="Szukaj: nazwa, dyscyplina, organizator" aria-label="Szukaj ligi">
+          <label id="league-mine-label" class="checkbox-inline" hidden><input id="league-mine" type="checkbox"> Moje ligi</label>
         </div>
+        <div id="league-list" class="scroll-list"></div>
       </section>
 
       <section id="league" class="panel">
@@ -81,7 +75,7 @@
         <div class="panel-heading">
           <div><p class="section-kicker">Liczona automatycznie</p><h2>Tabela</h2></div>
         </div>
-        <div id="standings-table"></div>
+        <div id="standings-table" class="scroll-list"></div>
       </section>
 
       <section id="schedule" class="panel">
@@ -92,14 +86,14 @@
             <button class="icon-button" type="button" data-action="new-game" aria-label="Dodaj mecz" hidden>+</button>
           </span>
         </div>
-        <div id="schedule-list"></div>
+        <div id="schedule-list" class="scroll-list"></div>
       </section>
 
       <section id="results" class="panel">
         <div class="panel-heading">
           <div><p class="section-kicker">Rozegrane</p><h2>Wyniki</h2></div>
         </div>
-        <div id="result-list"></div>
+        <div id="result-list" class="scroll-list"></div>
       </section>
 
       <section id="teams" class="panel panel-wide">
@@ -110,7 +104,7 @@
             <button class="icon-button" type="button" data-action="new-team" aria-label="Dodaj drużynę" hidden>+</button>
           </span>
         </div>
-        <div id="team-list"></div>
+        <div id="team-list" class="scroll-list"></div>
       </section>
 
       <section id="own-teams" class="panel panel-wide">
@@ -118,7 +112,7 @@
           <div><p class="section-kicker">Poza ligą</p><h2>Moje drużyny</h2></div>
           <button class="icon-button" type="button" data-action="new-own-team" aria-label="Załóż drużynę" hidden>+</button>
         </div>
-        <div id="own-team-list"></div>
+        <div id="own-team-list" class="scroll-list"></div>
       </section>
     </section>
   </main>

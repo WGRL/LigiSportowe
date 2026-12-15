@@ -28,8 +28,7 @@ export class AppState {
   teamInvitations = [];   // zaproszenia zalogowanego zawodnika do drużyn w ligach
   messages = [];
   leagueTeamInvites = [];
-  // Panel lig: zwinięcie, wyszukiwanie i filtr „Moje ligi”.
-  leaguesCollapsed = false;
+  // Panel lig: wyszukiwanie i filtr „Moje ligi”.
   leagueFilter = { query: "", mine: false };
 
   // ---------- Uprawnienia ----------

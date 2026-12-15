@@ -2,17 +2,11 @@ import { $, esc } from "../core/dom.js";
 import { empty } from "./components.js";
 import { View } from "./View.js";
 
-/** Lista lig: zwijana, z wyszukiwaniem i filtrem „Moje ligi”, przewijana niezależnie od strony. */
+/** Lista lig z wyszukiwaniem i filtrem „Moje ligi”, przewijana niezależnie od strony. */
 export class LeaguesView extends View {
   render() {
-    const { state } = this, collapsed = state.leaguesCollapsed;
+    const { state } = this;
     $("[data-action=new-league]").hidden = !state.user;
-    $("#leagues").classList.toggle("collapsed", collapsed);
-    $("#leagues-body").hidden = collapsed;
-    const toggle = $("#leagues-toggle");
-    toggle.textContent = collapsed ? "▾" : "▴";
-    toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.setAttribute("aria-label", collapsed ? "Rozwiń listę lig" : "Zwiń listę lig");
     $("#league-mine-label").hidden = !state.user;
     $("#league-mine").checked = state.leagueFilter.mine;
 
