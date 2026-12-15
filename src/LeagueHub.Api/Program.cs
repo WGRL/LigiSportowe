@@ -1,14 +1,17 @@
+using LeagueHub.Api.Data;
 using LeagueHub.Api.Endpoints;
 using LeagueHub.Api.Infrastructure;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("Ustaw ConnectionStrings__Default (zob. run.sh).");
 
-builder.Services.AddSingleton(new DbExecutor(connectionString));
+var serverVersion = ServerVersion.AutoDetect(connectionString);   // MySQL czy MariaDB i która wersja — raz przy starcie
+builder.Services.AddDbContext<AppDb>(o => o.UseMySql(connectionString, serverVersion).UseSnakeCaseNamingConvention());
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
     o.Cookie.Name = "leaguehub.auth";
@@ -39,9 +42,15 @@ app.Use(async (ctx, next) =>
     h["Referrer-Policy"] = "no-referrer";
     h.ContentSecurityPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     try { await next(); }
-    catch (MySqlException e) when (e.Number is 1062 or 1452 or 3819 or 4025)
+    catch (DbUpdateConcurrencyException)
     {
-        var duplicate = e.Number == 1062;
+        ctx.Response.StatusCode = 409;
+        await ctx.Response.WriteAsJsonAsync(new { message = "Dane zmieniły się w międzyczasie. Odśwież stronę i spróbuj ponownie." });
+    }
+    // Naruszenie ograniczeń bazy (EF opakowuje błąd MySQL w DbUpdateException): duplikat, zły FK, CHECK.
+    catch (Exception e) when (MySqlError(e) is 1062 or 1452 or 3819 or 4025)
+    {
+        var duplicate = MySqlError(e) == 1062;
         ctx.Response.StatusCode = duplicate ? 409 : 400;
         await ctx.Response.WriteAsJsonAsync(new
         {
@@ -70,3 +79,5 @@ LeagueInvitationEndpoints.Map(user);
 GameEndpoints.Map(api, user);
 
 app.Run();
+
+static int? MySqlError(Exception e) => (e as MySqlException ?? e.InnerException as MySqlException)?.Number;

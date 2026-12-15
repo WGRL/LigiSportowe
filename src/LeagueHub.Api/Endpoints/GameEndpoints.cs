@@ -1,9 +1,10 @@
 using System.Security.Claims;
-using Dapper;
 using LeagueHub.Api.Contracts;
+using LeagueHub.Api.Data;
 using LeagueHub.Api.Infrastructure;
 using LeagueHub.Api.Lineups;
 using LeagueHub.Api.Scheduling;
+using Microsoft.EntityFrameworkCore;
 
 namespace LeagueHub.Api.Endpoints;
 
@@ -16,44 +17,39 @@ public static class GameEndpoints
             strategies = LineupTemplates.Strategies, scheduleSystems = RoundRobin.Systems
         }));
 
-        api.MapGet("/seasons/{id:long}/games", (long id, DbExecutor db) => db.Query("""
-            SELECT g.id, g.starts_at AS startsAt, g.venue, g.home_team_id AS homeTeamId, h.name AS homeTeam,
-                   g.away_team_id AS awayTeamId, a.name AS awayTeam, g.home_score AS homeScore, g.away_score AS awayScore,
-                   g.round_no AS round, g.lineup_strategy AS lineupStrategy
-            FROM games g JOIN teams h ON h.id = g.home_team_id JOIN teams a ON a.id = g.away_team_id
-            WHERE g.season_id = @id ORDER BY g.starts_at, g.id
-            """, new { id }));
+        api.MapGet("/seasons/{id:long}/games", (long id, AppDb db) => db.Games.Where(g => g.SeasonId == id)
+            .OrderBy(g => g.StartsAt).ThenBy(g => g.Id)
+            .Select(g => new
+            {
+                id = g.Id, startsAt = g.StartsAt, venue = g.Venue, homeTeamId = g.HomeTeamId, homeTeam = g.HomeTeam.Name,
+                awayTeamId = g.AwayTeamId, awayTeam = g.AwayTeam.Name, homeScore = g.HomeScore, awayScore = g.AwayScore,
+                round = g.RoundNo, lineupStrategy = g.LineupStrategy
+            })
+            .ToListAsync());
 
         // Terminarz „każdy z każdym” z aktualnych drużyn ligi. Kolejność drużyn jest losowana (jak losowanie terminarza).
         // Mecze, które już są w sezonie (zawsze rozegrane, a w trybie "keep" też zaplanowane), zaliczają się jako odbyte pary —
         // dopisywane są tylko brakujące. Każdy nowy mecz od razu dostaje kadry, chronologicznie, więc rotacja działa cały sezon.
-        user.MapPost("/seasons/{id:long}/schedule", async (long id, ScheduleReq request, ClaimsPrincipal principal, DbExecutor db) =>
+        user.MapPost("/seasons/{id:long}/schedule", async (long id, ScheduleReq request, ClaimsPrincipal principal, AppDb db) =>
         {
-            await using var connection = db.CreateConnection();
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            var parameters = DbExecutor.Params(request, principal, id);
-            var leagueId = await connection.ExecuteScalarAsync<long?>("""
-                SELECT s.league_id FROM seasons s JOIN leagues l ON l.id = s.league_id
-                WHERE s.id = @id AND l.organizer_id = @uid AND s.status <> 'finished' FOR UPDATE
-                """, parameters, transaction);
-            if (leagueId is null) return SecurityExtensions.NotAllowed();
+            var uid = principal.Uid();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var season = await db.Seasons.FirstOrDefaultAsync(s => s.Id == id && s.League.OrganizerId == uid && s.Status != "finished");
+            if (season is null) return SecurityExtensions.NotAllowed();
 
-            var teams = (await connection.QueryAsync<long>("SELECT id FROM teams WHERE league_id = @leagueId", new { leagueId }, transaction))
+            var teams = (await db.Teams.Where(t => t.LeagueId == season.LeagueId).Select(t => t.Id).ToListAsync())
                 .OrderBy(_ => Random.Shared.Next()).ToList();
             if (teams.Count < 2) return SecurityExtensions.Bad("Do ułożenia terminarza potrzebne są co najmniej 2 drużyny.");
 
-            var existingCount = await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM games WHERE season_id = @id", parameters, transaction);
-            if (existingCount > 0 && request.Existing is null)
-                return Results.Conflict(new { message = "Sezon ma już mecze — wybierz, czy je zostawić, czy ułożyć nierozegrane od nowa." });
+            if (request.Existing is null && await db.Games.AnyAsync(g => g.SeasonId == id))
+                return SecurityExtensions.Conflict("Sezon ma już mecze — wybierz, czy je zostawić, czy ułożyć nierozegrane od nowa.");
             if (request.Existing == "replace")
-                await connection.ExecuteAsync("DELETE FROM games WHERE season_id = @id AND home_score IS NULL", parameters, transaction);
+                await db.Games.Where(g => g.SeasonId == id && g.HomeScore == null).ExecuteDeleteAsync();
 
-            var existing = (await connection.QueryAsync<(long Home, long Away, int? Round)>(
-                "SELECT home_team_id, away_team_id, round_no FROM games WHERE season_id = @id", parameters, transaction)).ToList();
-            var firstRound = (existing.Max(g => g.Round) ?? 0) + 1;
-            var fixtures = RoundRobin.WithoutExisting(
-                RoundRobin.Generate(teams, RoundRobin.System(request.System)!.Legs), existing.Select(g => (g.Home, g.Away)), firstRound);
+            var existing = await db.Games.Where(g => g.SeasonId == id).Select(g => new { g.HomeTeamId, g.AwayTeamId, g.RoundNo }).ToListAsync();
+            var firstRound = (existing.Max(g => g.RoundNo) ?? 0) + 1;
+            var fixtures = RoundRobin.WithoutExisting(RoundRobin.Generate(teams, RoundRobin.System(request.System)!.Legs),
+                existing.Select(g => (g.HomeTeamId, g.AwayTeamId)), firstRound);
 
             var roundStart = request.FirstGameAt;
             foreach (var round in fixtures.GroupBy(f => f.Round))
@@ -61,16 +57,14 @@ public static class GameEndpoints
                 var startsAt = roundStart;
                 foreach (var fixture in round)
                 {
-                    var gameId = await connection.ExecuteScalarAsync<long>("""
-                        INSERT INTO games (season_id, league_id, home_team_id, away_team_id, starts_at, venue, round_no, lineup_strategy)
-                        VALUES (@id, @leagueId, @home, @away, @startsAt, NULLIF(TRIM(@venue), ''), @round, @strategy);
-                        SELECT LAST_INSERT_ID();
-                        """, new
+                    var game = new Game
                     {
-                        id, leagueId, home = fixture.HomeTeamId, away = fixture.AwayTeamId, startsAt, venue = request.Venue,
-                        round = fixture.Round, strategy = request.Strategy
-                    }, transaction);
-                    await LineupService.Draw(connection, transaction, gameId);
+                        SeasonId = id, LeagueId = season.LeagueId, HomeTeamId = fixture.HomeTeamId, AwayTeamId = fixture.AwayTeamId,
+                        StartsAt = startsAt, Venue = Check.Text(request.Venue), RoundNo = fixture.Round, LineupStrategy = request.Strategy
+                    };
+                    db.Games.Add(game);
+                    await db.SaveChangesAsync();
+                    await LineupService.Draw(db, game.Id);
                     startsAt = startsAt.AddMinutes(request.GameIntervalMinutes);
                 }
                 // Turniej jednego dnia: następna kolejka zaczyna się po ostatnim meczu poprzedniej.
@@ -82,82 +76,87 @@ public static class GameEndpoints
         });
 
         // Nowy mecz od razu dostaje kadry obu drużyn.
-        user.MapPost("/seasons/{id:long}/games", async (long id, GameReq request, ClaimsPrincipal principal, DbExecutor db) =>
+        user.MapPost("/seasons/{id:long}/games", async (long id, GameReq request, ClaimsPrincipal principal, AppDb db) =>
         {
-            await using var connection = db.CreateConnection();
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            if (await connection.ExecuteAsync("""
-                INSERT INTO games (season_id, league_id, home_team_id, away_team_id, starts_at, venue, lineup_strategy)
-                SELECT s.id, s.league_id, @HomeTeamId, @AwayTeamId, @StartsAt, NULLIF(TRIM(@Venue), ''), @Strategy
-                FROM seasons s JOIN leagues l ON l.id = s.league_id
-                WHERE s.id = @id AND l.organizer_id = @uid AND s.status <> 'finished'
-                """, DbExecutor.Params(request, principal, id), transaction) == 0)
-                return SecurityExtensions.NotAllowed();
-            var gameId = await connection.ExecuteScalarAsync<long>("SELECT LAST_INSERT_ID()", transaction: transaction);
-            await LineupService.Draw(connection, transaction, gameId);
+            var uid = principal.Uid();
+            var season = await db.Seasons.FirstOrDefaultAsync(s => s.Id == id && s.League.OrganizerId == uid && s.Status != "finished");
+            if (season is null) return SecurityExtensions.NotAllowed();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var game = new Game { SeasonId = id, LeagueId = season.LeagueId };
+            Fill(game, request);
+            db.Games.Add(game);
+            await db.SaveChangesAsync();   // drużyna spoza ligi sezonu → złożony FK w bazie → 400 (Program.cs)
+            await LineupService.Draw(db, game.Id);
             await transaction.CommitAsync();
-            return Results.Ok(new { id = gameId });
+            return Results.Ok(new { id = game.Id });
         });
 
-        // Zmiana drużyn lub sposobu doboru → kadra dobierana od nowa.
-        user.MapPut("/games/{id:long}", async (long id, GameReq request, ClaimsPrincipal principal, DbExecutor db) =>
+        // Edycja tylko nierozegranego meczu. Zmiana drużyn lub sposobu doboru → kadra dobierana od nowa.
+        user.MapPut("/games/{id:long}", async (long id, GameReq request, ClaimsPrincipal principal, AppDb db) =>
         {
-            await using var connection = db.CreateConnection();
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            var before = (await connection.QueryAsync<(long Home, long Away, string Strategy)>(
-                "SELECT home_team_id, away_team_id, lineup_strategy FROM games WHERE id = @id FOR UPDATE",
-                new { id }, transaction)).ToList();
-            if (before.Count == 0 || await connection.ExecuteAsync($"""
-                UPDATE games g {SqlFragments.GameAccess}
-                SET g.home_team_id = @HomeTeamId, g.away_team_id = @AwayTeamId, g.starts_at = @StartsAt, g.venue = NULLIF(TRIM(@Venue), ''),
-                    g.lineup_strategy = @Strategy
-                WHERE g.id = @id AND l.organizer_id = @uid AND s.status <> 'finished' AND g.home_score IS NULL
-                """, DbExecutor.Params(request, principal, id), transaction) == 0)
-                return SecurityExtensions.NotAllowed();
-            if (before[0] != (request.HomeTeamId, request.AwayTeamId, request.Strategy))
-                await LineupService.Draw(connection, transaction, id);
+            var uid = principal.Uid();
+            var game = await db.Games.FirstOrDefaultAsync(g => g.Id == id && g.Season.League.OrganizerId == uid
+                                                             && g.Season.Status != "finished" && g.HomeScore == null);
+            if (game is null) return SecurityExtensions.NotAllowed();
+            var redraw = (game.HomeTeamId, game.AwayTeamId, game.LineupStrategy) != (request.HomeTeamId, request.AwayTeamId, request.Strategy);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            Fill(game, request);
+            await db.SaveChangesAsync();
+            if (redraw) await LineupService.Draw(db, id);
             await transaction.CommitAsync();
             return Results.NoContent();
         });
 
-        user.MapDelete("/games/{id:long}", (long id, ClaimsPrincipal principal, DbExecutor db) => db.Exec($"""
-            DELETE g FROM games g {SqlFragments.GameAccess}
-            WHERE g.id = @id AND l.organizer_id = @uid AND s.status <> 'finished' AND g.home_score IS NULL
-            """, DbExecutor.Params(null, principal, id)));
+        user.MapDelete("/games/{id:long}", async (long id, ClaimsPrincipal principal, AppDb db) =>
+        {
+            var uid = principal.Uid();
+            return SecurityExtensions.Done(await db.Games
+                .Where(g => g.Id == id && g.Season.League.OrganizerId == uid && g.Season.Status != "finished" && g.HomeScore == null)
+                .ExecuteDeleteAsync());
+        });
 
-        user.MapPut("/games/{id:long}/result", (long id, ResultReq request, ClaimsPrincipal principal, DbExecutor db) => db.Exec($"""
-            UPDATE games g {SqlFragments.GameAccess} SET g.home_score = @HomeScore, g.away_score = @AwayScore
-            WHERE g.id = @id AND l.organizer_id = @uid AND s.status = 'ongoing'
-            """, DbExecutor.Params(request, principal, id)));
+        // Wyniki wpisuje i poprawia organizator, tylko w trwającym sezonie. Oba puste = cofnięcie wyniku.
+        user.MapPut("/games/{id:long}/result", async (long id, ResultReq request, ClaimsPrincipal principal, AppDb db) =>
+        {
+            var uid = principal.Uid();
+            return SecurityExtensions.Done(await db.Games
+                .Where(g => g.Id == id && g.Season.League.OrganizerId == uid && g.Season.Status == "ongoing")
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.HomeScore, request.HomeScore).SetProperty(g => g.AwayScore, request.AwayScore)));
+        });
 
         // Kadry widzą zalogowani — tak jak składy drużyn.
-        user.MapGet("/games/{id:long}/lineup", (long id, DbExecutor db) => db.Query("""
-            SELECT gl.team_id AS teamId, u.id AS userId, u.username, u.display_name AS displayName, gl.role, gl.slot,
-                   COALESCE(m.is_captain, FALSE) AS isCaptain
-            FROM game_lineups gl JOIN users u ON u.id = gl.user_id
-            LEFT JOIN team_members m ON m.team_id = gl.team_id AND m.user_id = gl.user_id
-            WHERE gl.game_id = @id ORDER BY gl.team_id, gl.slot
-            """, new { id }));
+        user.MapGet("/games/{id:long}/lineup", (long id, AppDb db) => db.GameLineups.Where(l => l.GameId == id)
+            .OrderBy(l => l.TeamId).ThenBy(l => l.Slot)
+            .Select(l => new
+            {
+                teamId = l.TeamId, userId = l.UserId, username = l.User.Username, displayName = l.User.DisplayName,
+                role = l.Role, slot = l.Slot,
+                isCaptain = db.TeamMembers.Any(m => m.TeamId == l.TeamId && m.UserId == l.UserId && m.IsCaptain)
+            })
+            .ToListAsync());
 
         // Ponowne losowanie przed meczem: organizator (obie lub jedna drużyna) albo kapitan (tylko swoja).
-        user.MapPost("/games/{id:long}/lineup/draw", async (long id, DrawReq request, ClaimsPrincipal principal, DbExecutor db) =>
+        user.MapPost("/games/{id:long}/lineup/draw", async (long id, DrawReq request, ClaimsPrincipal principal, AppDb db) =>
         {
-            await using var connection = db.CreateConnection();
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            var allowed = await connection.ExecuteScalarAsync<long?>($"""
-                SELECT g.id FROM games g {SqlFragments.GameAccess}
-                LEFT JOIN team_members cap ON cap.team_id = @TeamId AND cap.user_id = @uid AND cap.is_captain
-                WHERE g.id = @id AND s.status <> 'finished' AND g.home_score IS NULL
-                  AND (@TeamId IS NULL OR @TeamId IN (g.home_team_id, g.away_team_id))
-                  AND (l.organizer_id = @uid OR cap.user_id IS NOT NULL)
-                """, DbExecutor.Params(request, principal, id), transaction);
-            if (allowed is null) return SecurityExtensions.NotAllowed();
-            await LineupService.Draw(connection, transaction, id, request.TeamId, request.Strategy);
+            var uid = principal.Uid();
+            var allowed = await db.Games.AnyAsync(g => g.Id == id && g.Season.Status != "finished" && g.HomeScore == null
+                && (request.TeamId == null || g.HomeTeamId == request.TeamId || g.AwayTeamId == request.TeamId)
+                && (g.Season.League.OrganizerId == uid
+                    || db.TeamMembers.Any(m => m.TeamId == request.TeamId && m.UserId == uid && m.IsCaptain)));
+            if (!allowed) return SecurityExtensions.NotAllowed();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LineupService.Draw(db, id, request.TeamId, request.Strategy);
             await transaction.CommitAsync();
             return Results.NoContent();
         });
+    }
+
+    private static void Fill(Game game, GameReq request)
+    {
+        game.HomeTeamId = request.HomeTeamId;
+        game.AwayTeamId = request.AwayTeamId;
+        game.StartsAt = request.StartsAt;
+        game.Venue = Check.Text(request.Venue);
+        game.LineupStrategy = request.Strategy;
     }
 }

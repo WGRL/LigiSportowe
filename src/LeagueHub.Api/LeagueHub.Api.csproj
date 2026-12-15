@@ -7,7 +7,10 @@
 
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
-    <PackageReference Include="Dapper" Version="2.1.100" />
+    <!-- Pomelo (MySQL/MariaDB) nie ma jeszcze wydania dla EF Core 10 — EF Core 9 działa na .NET 10. -->
+    <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
+    <PackageReference Include="EFCore.NamingConventions" Version="9.0.0" />
+    <!-- Nowszy sterownik niż wymagany przez Pomelo (2.4.0 ma znaną podatność). -->
     <PackageReference Include="MySqlConnector" Version="2.6.2" />
   </ItemGroup>
 </Project>

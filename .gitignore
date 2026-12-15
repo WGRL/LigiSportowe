@@ -1,3 +1,31 @@
+# Wyniki budowania .NET
 bin/
 obj/
 build/
+*.user
+*.suo
+
+# Testy i pokrycie kodu
+TestResults/
+coverage*/
+*.coverage
+
+# Sekrety i lokalna konfiguracja (hasło do bazy idzie przez zmienne środowiskowe — zob. run.sh)
+.env
+.env.*
+appsettings.*.local.json
+*.pfx
+
+# Edytory i IDE
+.vs/
+.vscode/
+.idea/
+*.swp
+*~
+
+# System
+.DS_Store
+Thumbs.db
+
+# Logi
+*.log

@@ -12,6 +12,9 @@ public static class Check
 {
     public static bool Len(string? value, int min, int max) =>
         (value?.Trim().Length ?? 0) is var length && length >= min && length <= max;
+
+    /// <summary>Tekst opcjonalny do zapisu: przycięty, a pusty zamieniony na null.</summary>
+    public static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 public record Credentials(string? Username, string? Password, string? DisplayName = null);

@@ -1,10 +1,11 @@
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using LeagueHub.Api.Contracts;
+using LeagueHub.Api.Data;
 using LeagueHub.Api.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Dapper;
+using Microsoft.EntityFrameworkCore;
 
 namespace LeagueHub.Api.Endpoints;
 
@@ -14,17 +15,17 @@ public static class AuthEndpoints
 
     public static void Map(IEndpointRouteBuilder api, RouteGroupBuilder auth, RouteGroupBuilder user)
     {
-        api.MapGet("/auth/me", async (ClaimsPrincipal principal, DbExecutor db) =>
+        api.MapGet("/auth/me", async (ClaimsPrincipal principal, AppDb db) =>
         {
             if (principal.Identity?.IsAuthenticated != true)
                 return Results.Ok(new { authenticated = false });
-            await using var connection = db.CreateConnection();
-            var profile = await connection.QueryFirstAsync<(string Username, string DisplayName)>(
-                "SELECT username, display_name FROM users WHERE id = @id", new { id = principal.Uid() });
-            return Results.Ok(new { authenticated = true, id = principal.Uid(), username = profile.Username, displayName = profile.DisplayName });
+            var uid = principal.Uid();
+            return Results.Ok(await db.Users.Where(u => u.Id == uid)
+                .Select(u => new { authenticated = true, id = u.Id, username = u.Username, displayName = u.DisplayName })
+                .FirstAsync());
         });
 
-        auth.MapPost("/register", async (Credentials credentials, DbExecutor db) =>
+        auth.MapPost("/register", async (Credentials credentials, AppDb db) =>
         {
             var name = credentials.Username?.Trim() ?? "";
             var displayName = credentials.DisplayName?.Trim() ?? name;
@@ -34,26 +35,28 @@ public static class AuthEndpoints
                 return SecurityExtensions.Bad("Nazwa wyświetlana: 1–100 znaków.");
             if (!SecurityExtensions.IsStrongPassword(credentials.Password))
                 return SecurityExtensions.Bad("Hasło: co najmniej 8 znaków, w tym 1 wielka litera i 1 cyfra.");
-            await using var connection = db.CreateConnection();
-            await connection.ExecuteAsync("INSERT INTO users (username, display_name, password_hash) VALUES (@name, @displayName, @hash)",
-                new { name, displayName, hash = BCrypt.Net.BCrypt.HashPassword(credentials.Password, 12) });
+            db.Users.Add(new User { Username = name, DisplayName = displayName, PasswordHash = BCrypt.Net.BCrypt.HashPassword(credentials.Password, 12) });
+            await db.SaveChangesAsync();   // zajęta nazwa → unikalny indeks → 409 (Program.cs)
             return Results.Created();
         });
 
-        user.MapPut("/auth/profile", (DisplayNameReq request, ClaimsPrincipal principal, DbExecutor db) => db.Exec(
-            "UPDATE users SET display_name = TRIM(@DisplayName) WHERE id = @uid",
-            DbExecutor.Params(request, principal), "Nie udało się zaktualizować nazwy wyświetlanej."));
-
-        auth.MapPost("/login", async (Credentials credentials, HttpContext context, DbExecutor db) =>
+        user.MapPut("/auth/profile", async (DisplayNameReq request, ClaimsPrincipal principal, AppDb db) =>
         {
-            await using var connection = db.CreateConnection();
-            var user = await connection.QueryFirstOrDefaultAsync<(long Id, string Name, string Hash)>(
-                "SELECT id, username, password_hash FROM users WHERE username = @name",
-                new { name = credentials.Username?.Trim() ?? "" });
-            if (!BCrypt.Net.BCrypt.Verify(credentials.Password ?? "", user.Hash ?? DummyHash))
+            var uid = principal.Uid();
+            return SecurityExtensions.Done(await db.Users.Where(u => u.Id == uid)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, request.DisplayName!.Trim())),
+                "Nie udało się zaktualizować nazwy wyświetlanej.");
+        });
+
+        auth.MapPost("/login", async (Credentials credentials, HttpContext context, AppDb db) =>
+        {
+            var name = credentials.Username?.Trim() ?? "";
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Username == name);
+            // Nieistniejące konto też przechodzi przez BCrypt — czas odpowiedzi nie zdradza, czy login istnieje.
+            if (!BCrypt.Net.BCrypt.Verify(credentials.Password ?? "", user?.PasswordHash ?? DummyHash))
                 return Results.Unauthorized();
             await context.SignInAsync(new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()), new Claim(ClaimTypes.Name, user.Name)],
+                [new Claim(ClaimTypes.NameIdentifier, user!.Id.ToString()), new Claim(ClaimTypes.Name, user.Username)],
                 CookieAuthenticationDefaults.AuthenticationScheme)));
             return Results.NoContent();
         });

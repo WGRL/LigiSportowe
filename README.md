@@ -2,7 +2,7 @@
 
 Prosta aplikacja do prowadzenia amatorskich lig sportowych: ligi, sezony, drużyny, składy, terminarz, wyniki i automatycznie liczona tabela.
 
-**Technologie:** ASP.NET Core Minimal API (.NET 10) + Dapper, MySQL 8 / MariaDB, frontend HTML/CSS/JS bez frameworków.
+**Technologie:** ASP.NET Core Minimal API (.NET 10) + Entity Framework Core (provider Pomelo), MySQL 8 / MariaDB, frontend HTML/CSS/JS bez frameworków.
 
 ## Uruchomienie
 
@@ -42,6 +42,8 @@ users ──< notifications   (powiadomienia informacyjne)
 
 - **Liga** to trwały byt; **sezon** ma własne parametry (daty, punktacja Z/R/P) i stan: `preparation → ongoing → finished`.
 - Drużyny należą do ligi; tabela sezonu obejmuje drużyny, które mają mecze w terminarzu tego sezonu.
+- Dostęp do bazy przez EF Core: encje w `Data/Entities.cs`, kontekst w `Data/AppDb.cs`. Schemat tworzy i zmienia tylko
+  `schema.sql` z migracjami SQL. EF go nie generuje ani nie migruje, a nazwy kolumn mapuje konwencją snake_case.
 - Baza wymusza spójność: obie drużyny meczu należą do ligi sezonu (złożone FK), zawodnik gra w jednej drużynie na ligę,
   drużyna ma maks. jednego kapitana i jest on jej zawodnikiem, mecz jest rozegrany ⇔ ma oba wyniki.
 
@@ -160,6 +162,6 @@ zakończony sezon jest tylko do odczytu; zmiana stanu tylko do przodu.
 - Hasła: BCrypt (cost 12); min. 8 znaków, 1 wielka litera, 1 cyfra (maks. 72 bajty — limit BCrypt).
 - Sesja: cookie `HttpOnly`, `SameSite=Strict`, `Secure` przy HTTPS; API przyjmuje tylko JSON → ochrona przed CSRF.
 - Logowanie w stałym czasie (brak wycieku, czy konto istnieje), limit 10 prób/min/IP dla logowania i rejestracji.
-- Uprawnienia sprawdzane w tym samym zapytaniu SQL co zmiana danych; wszystkie zapytania parametryzowane.
+- Uprawnienia sprawdzane na serwerze w zapytaniach EF Core, zwykle w warunku tego samego UPDATE/DELETE co zmiana; zapytania są parametryzowane.
 - Nagłówki: CSP `default-src 'self'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`; frontend escapuje dane.
 - Hasło do bazy tylko w zmiennej środowiskowej. Na produkcji uruchom za reverse proxy z HTTPS.

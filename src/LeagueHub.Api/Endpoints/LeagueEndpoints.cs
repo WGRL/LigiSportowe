@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using LeagueHub.Api.Contracts;
+using LeagueHub.Api.Data;
 using LeagueHub.Api.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace LeagueHub.Api.Endpoints;
 
@@ -8,34 +10,56 @@ public static class LeagueEndpoints
 {
     public static void Map(IEndpointRouteBuilder api, RouteGroupBuilder user)
     {
-        user.MapGet("/me/teams", (ClaimsPrincipal principal, DbExecutor db) => db.Query("""
-            SELECT t.id, t.name, l.id AS leagueId, l.name AS league, m.is_captain AS isCaptain
-            FROM team_members m JOIN teams t ON t.id = m.team_id JOIN leagues l ON l.id = t.league_id
-            WHERE m.user_id = @uid ORDER BY l.name
-            """, new { uid = principal.Uid() }));
+        user.MapGet("/me/teams", (ClaimsPrincipal principal, AppDb db) =>
+        {
+            var uid = principal.Uid();
+            return db.TeamMembers.Where(m => m.UserId == uid).OrderBy(m => m.Team.League.Name)
+                .Select(m => new { id = m.TeamId, name = m.Team.Name, leagueId = m.LeagueId, league = m.Team.League.Name, isCaptain = m.IsCaptain })
+                .ToListAsync();
+        });
 
-        api.MapGet("/leagues", (DbExecutor db) => db.Query("""
-            SELECT l.id, l.name, l.sport, l.description, l.organizer_id AS organizerId, u.display_name AS organizer
-            FROM leagues l JOIN users u ON u.id = l.organizer_id ORDER BY l.name
-            """));
+        api.MapGet("/leagues", (AppDb db) => db.Leagues.OrderBy(l => l.Name)
+            .Select(l => new
+            {
+                id = l.Id, name = l.Name, sport = l.Sport, description = l.Description,
+                organizerId = l.OrganizerId, organizer = l.Organizer.DisplayName
+            })
+            .ToListAsync());
 
-        user.MapPost("/leagues", (LeagueReq request, ClaimsPrincipal principal, DbExecutor db) => db.Insert("""
-            INSERT INTO leagues (organizer_id, name, sport, description)
-            VALUES (@uid, TRIM(@Name), TRIM(@Sport), NULLIF(TRIM(@Description), ''))
-            """, DbExecutor.Params(request, principal)));
+        user.MapPost("/leagues", async (LeagueReq request, ClaimsPrincipal principal, AppDb db) =>
+        {
+            var league = new League { OrganizerId = principal.Uid() };
+            Fill(league, request);
+            db.Leagues.Add(league);
+            await db.SaveChangesAsync();
+            return Results.Ok(new { id = league.Id });
+        });
 
-        user.MapPut("/leagues/{id:long}", (long id, LeagueReq request, ClaimsPrincipal principal, DbExecutor db) => db.Exec("""
-            UPDATE leagues SET name = TRIM(@Name), sport = TRIM(@Sport), description = NULLIF(TRIM(@Description), '')
-            WHERE id = @id AND organizer_id = @uid
-            """, DbExecutor.Params(request, principal, id)));
+        user.MapPut("/leagues/{id:long}", async (long id, LeagueReq request, ClaimsPrincipal principal, AppDb db) =>
+        {
+            var uid = principal.Uid();
+            var league = await db.Leagues.FirstOrDefaultAsync(l => l.Id == id && l.OrganizerId == uid);
+            if (league is null) return SecurityExtensions.NotAllowed();
+            Fill(league, request);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        });
 
-        api.MapGet("/leagues/{id:long}/teams", (long id, DbExecutor db) => db.Query("""
-            SELECT t.id, t.name, t.independent_team_id AS independentTeamId, c.user_id AS captainId, u.display_name AS captain,
-                   (SELECT COUNT(*) FROM team_members m WHERE m.team_id = t.id) AS players
-            FROM teams t
-            LEFT JOIN team_members c ON c.team_id = t.id AND c.is_captain
-            LEFT JOIN users u ON u.id = c.user_id
-            WHERE t.league_id = @id ORDER BY t.name
-            """, new { id }));
+        api.MapGet("/leagues/{id:long}/teams", (long id, AppDb db) => db.Teams.Where(t => t.LeagueId == id).OrderBy(t => t.Name)
+            .Select(t => new
+            {
+                id = t.Id, name = t.Name, independentTeamId = t.IndependentTeamId,
+                captainId = t.Members.Where(m => m.IsCaptain).Select(m => (long?)m.UserId).FirstOrDefault(),
+                captain = t.Members.Where(m => m.IsCaptain).Select(m => m.User.DisplayName).FirstOrDefault(),
+                players = t.Members.Count
+            })
+            .ToListAsync());
+    }
+
+    private static void Fill(League league, LeagueReq request)
+    {
+        league.Name = request.Name!.Trim();
+        league.Sport = request.Sport!.Trim();
+        league.Description = Check.Text(request.Description);
     }
 }
