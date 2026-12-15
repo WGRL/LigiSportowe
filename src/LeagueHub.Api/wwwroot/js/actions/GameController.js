@@ -20,6 +20,7 @@ export class GameController extends Controller {
         await api(`/api/games/${id}/lineup/draw`, "POST", { teamId: both ? null : teamId });
         await loader.loadPlayers();
       },
+      "edit-lineup": ({ id, user: teamId }) => this.#lineupForm(id, teamId),
       "edit-game": ({ id }) => this.#gameForm("Edytuj mecz", state.game(id), (d) => api(`/api/games/${id}`, "PUT", d)),
       "delete-game": async ({ id }) => {
         if (!confirm("Usunąć mecz z terminarza?")) return;
@@ -46,6 +47,35 @@ export class GameController extends Controller {
         hint: state.templates.strategies.map((s) => `${s.name}: ${s.description}`).join(" ") +
           " Kapitan zawsze wychodzi w pierwszym składzie." + (g.id ? " Zmiana drużyn lub doboru losuje kadry od nowa." : "") }
     ];
+  }
+
+  // Ręczna kadra: dla każdego zawodnika drużyny wybór roli. Kolejność = obecna kadra, potem pozostali.
+  // Bez rozmiaru składu w sezonie kadra to jedna lista (wszyscy jako pierwszy skład).
+  async #lineupForm(gameId, teamId) {
+    const { state, api, forms } = this, { season } = state;
+    const members = await api(`/api/teams/${teamId}/players`);
+    const current = state.lineup.filter((p) => p.teamId === teamId);
+    const slot = (userId) => current.find((p) => p.userId === userId)?.slot ?? Infinity;
+    members.sort((a, b) => slot(a.id) - slot(b.id));
+
+    const split = season?.teamSize != null;
+    const roles = split
+      ? [["starter", "Pierwszy skład"], ["substitute", "Rezerwowy"], ["out", "Poza kadrą"]]
+      : [["starter", "W kadrze"], ["out", "Poza kadrą"]];
+    const limits = split
+      ? `Pierwszy skład: maks. ${season.teamSize}` + (season.benchSize != null ? `, rezerwowi: maks. ${season.benchSize}.` : ".")
+      : "Kadra: dowolna liczba zawodników.";
+    if (!members.length) throw new Error("Drużyna nie ma zawodników — najpierw dodaj ich w panelu „Drużyny”.");
+
+    forms.open(`Kadra: ${state.team(teamId)?.name ?? ""}`, members.map((m, i) => ({
+      name: `p${m.id}`, text: true, options: roles,
+      label: (m.displayName || m.username) + (m.isCaptain ? " (kapitan)" : ""),
+      value: current.find((p) => p.userId === m.id)?.role ?? "out",
+      hint: i === members.length - 1 ? `${limits} Kolejność na liście = kolejność w kadrze.` : undefined
+    })), (d) => {
+      const pick = (role) => members.filter((m) => d[`p${m.id}`] === role).map((m) => m.id);
+      return api(`/api/games/${gameId}/lineup`, "PUT", { teamId, starters: pick("starter"), substitutes: pick("substitute") });
+    });
   }
 
   // Najbliższa sobota 10:00 (a jeśli są już mecze — pierwsza sobota po ostatnim), typowy termin kolejki w lidze amatorskiej.

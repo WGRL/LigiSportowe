@@ -10,6 +10,15 @@ namespace LeagueHub.Api.Endpoints;
 
 public static class GameEndpoints
 {
+    /// <summary>
+    /// Mecz, którego kadrę użytkownik może zmienić: przed rozegraniem, w niezakończonym sezonie, jako organizator ligi
+    /// (obie drużyny) albo kapitan <paramref name="teamId"/>. teamId = null → obie drużyny naraz (tylko organizator).
+    /// </summary>
+    private static IQueryable<Game> EditableLineup(AppDb db, long gameId, long uid, long? teamId) =>
+        db.Games.Where(g => g.Id == gameId && g.Season.Status != "finished" && g.HomeScore == null
+            && (teamId == null || g.HomeTeamId == teamId || g.AwayTeamId == teamId)
+            && (g.Season.League.OrganizerId == uid || db.TeamMembers.Any(m => m.TeamId == teamId && m.UserId == uid && m.IsCaptain)));
+
     public static void Map(IEndpointRouteBuilder api, RouteGroupBuilder user)
     {
         api.MapGet("/lineup-templates", () => Results.Ok(new
@@ -138,14 +147,31 @@ public static class GameEndpoints
         // Ponowne losowanie przed meczem: organizator (obie lub jedna drużyna) albo kapitan (tylko swoja).
         user.MapPost("/games/{id:long}/lineup/draw", async (long id, DrawReq request, ClaimsPrincipal principal, AppDb db) =>
         {
-            var uid = principal.Uid();
-            var allowed = await db.Games.AnyAsync(g => g.Id == id && g.Season.Status != "finished" && g.HomeScore == null
-                && (request.TeamId == null || g.HomeTeamId == request.TeamId || g.AwayTeamId == request.TeamId)
-                && (g.Season.League.OrganizerId == uid
-                    || db.TeamMembers.Any(m => m.TeamId == request.TeamId && m.UserId == uid && m.IsCaptain)));
-            if (!allowed) return SecurityExtensions.NotAllowed();
+            if (!await EditableLineup(db, id, principal.Uid(), request.TeamId).AnyAsync()) return SecurityExtensions.NotAllowed();
             await using var transaction = await db.Database.BeginTransactionAsync();
             await LineupService.Draw(db, id, request.TeamId, request.Strategy);
+            await transaction.CommitAsync();
+            return Results.NoContent();
+        });
+
+        // Ręczna zmiana kadry jednej drużyny — losowanie jest tylko punktem wyjścia. Te same uprawnienia co przy losowaniu.
+        // Limity składu i ławki z parametrów sezonu obowiązują, ale kadra może być niepełna.
+        user.MapPut("/games/{id:long}/lineup", async (long id, LineupReq request, ClaimsPrincipal principal, AppDb db) =>
+        {
+            var season = await EditableLineup(db, id, principal.Uid(), request.TeamId)
+                .Select(g => new { g.Season.TeamSize, g.Season.BenchSize }).FirstOrDefaultAsync();
+            if (season is null) return SecurityExtensions.NotAllowed();
+            var (starters, substitutes) = (request.Starters!, request.Substitutes!);   // nie-null po walidacji (LineupReq)
+            if (season.TeamSize is { } teamSize && starters.Length > teamSize)
+                return SecurityExtensions.Bad($"Pierwszy skład: maks. {teamSize} zawodników.");
+            if (season.BenchSize is { } benchSize && substitutes.Length > benchSize)
+                return SecurityExtensions.Bad($"Rezerwowi: maks. {benchSize} zawodników.");
+            var members = await db.TeamMembers.Where(m => m.TeamId == request.TeamId).Select(m => m.UserId).ToListAsync();
+            if (starters.Concat(substitutes).Any(userId => !members.Contains(userId)))
+                return SecurityExtensions.Bad("W kadrze mogą być tylko zawodnicy tej drużyny.");
+
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await LineupService.Set(db, id, request.TeamId, starters, substitutes);
             await transaction.CommitAsync();
             return Results.NoContent();
         });

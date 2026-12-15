@@ -40,4 +40,14 @@ public static class LineupService
         }
         await db.SaveChangesAsync();
     }
+
+    /// <summary>Zapisuje kadrę drużyny ustawioną ręcznie (najpierw pierwszy skład, potem rezerwowi). Wywoływać w transakcji.</summary>
+    public static async Task Set(AppDb db, long gameId, long teamId, IEnumerable<long> starters, IEnumerable<long> substitutes)
+    {
+        await db.GameLineups.Where(l => l.GameId == gameId && l.TeamId == teamId).ExecuteDeleteAsync();
+        db.GameLineups.AddRange(starters.Select(userId => (userId, Role: "starter"))
+            .Concat(substitutes.Select(userId => (userId, Role: "substitute")))
+            .Select((p, i) => new GameLineup { GameId = gameId, TeamId = teamId, UserId = p.userId, Role = p.Role, Slot = i + 1 }));
+        await db.SaveChangesAsync();
+    }
 }

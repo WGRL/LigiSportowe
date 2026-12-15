@@ -3,7 +3,7 @@ import { formatDate } from "../core/format.js";
 import { btn, empty } from "./components.js";
 import { View } from "./View.js";
 
-/** Terminarz (mecze nierozegrane) i wyniki (rozegrane), z rozwijaną kadrą meczową. */
+/** Terminarz (mecze nierozegrane) i wyniki (rozegrane), z rozwijaną kadrą meczową (losowaną, potem edytowalną). */
 export class GamesView extends View {
   render() {
     const { state } = this, { season } = state;
@@ -45,7 +45,7 @@ export class GamesView extends View {
     const teamSize = season?.teamSize ?? null, benchSize = season?.benchSize ?? null;
     const strategy = state.strategyOf(g.lineupStrategy);
     const canDraw = g.homeScore === null && season?.status !== "finished";
-    const noPlayers = '<li class="muted">Brak zawodników — dodaj ich do drużyny i wylosuj kadrę ponownie.</li>';
+    const noPlayers = '<li class="muted">Brak zawodników — dodaj ich do drużyny, a potem wylosuj albo ustaw kadrę ręcznie.</li>';
     const person = (p) => `<li><span title="Nazwa użytkownika: ${esc(p.username)}">${esc(p.displayName || p.username)}${p.isCaptain ? ' <span class="status-pill">Kapitan</span>' : ""}</span></li>`;
     const side = (teamId, name) => {
       const rows = state.lineup.filter((p) => p.teamId === teamId);
@@ -53,7 +53,7 @@ export class GamesView extends View {
       const split = teamSize !== null || subs.length > 0;
       const short = teamSize !== null && starters.length < teamSize;
       const head = `<div class="lineup-head"><strong>${esc(name)}</strong>
-          ${canDraw && state.canManageTeam(teamId) ? btn("draw-lineup", g.id, "Losuj ponownie", false, teamId) : ""}</div>`;
+          ${canDraw && state.canManageTeam(teamId) ? `<span class="toolbar">${btn("edit-lineup", g.id, "Edytuj", false, teamId)}${btn("draw-lineup", g.id, "Losuj ponownie", false, teamId)}</span>` : ""}</div>`;
       if (!split) return `<div class="lineup-side">${head}
         <p class="lineup-label">Kadra meczowa (${rows.length})</p>
         <ul class="roster">${rows.map(person).join("") || noPlayers}</ul></div>`;

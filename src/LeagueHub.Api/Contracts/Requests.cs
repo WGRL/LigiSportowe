@@ -100,6 +100,17 @@ public record DrawReq(long? TeamId, string? Strategy) : IValid
         ? "Nieznany sposób doboru zawodników." : null;
 }
 
+/// <summary>Ręcznie ustawiona kadra jednej drużyny: kolejność list = kolejność w kadrze.</summary>
+public record LineupReq(long TeamId, long[]? Starters, long[]? Substitutes) : IValid
+{
+    public string? Error() =>
+        TeamId <= 0 ? "Wybierz drużynę."
+        : Starters is null || Substitutes is null ? "Podaj pierwszy skład i rezerwowych."
+        : Starters.Length + Substitutes.Length > 100 ? "Kadra: maks. 100 zawodników."
+        : Starters.Concat(Substitutes).Distinct().Count() != Starters.Length + Substitutes.Length ? "Zawodnik może być w kadrze tylko raz."
+        : null;
+}
+
 public record ResultReq(int? HomeScore, int? AwayScore) : IValid
 {
     public string? Error() => (HomeScore, AwayScore) is (null, null) or (>= 0 and <= 999, >= 0 and <= 999)
