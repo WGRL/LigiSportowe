@@ -54,9 +54,19 @@
       <section id="leagues" class="panel">
         <div class="panel-heading">
           <div><p class="section-kicker">Rozgrywki</p><h2>Ligi</h2></div>
-          <button class="icon-button" type="button" data-action="new-league" aria-label="Dodaj ligę" hidden>+</button>
+          <span class="toolbar">
+            <button class="icon-button" type="button" data-action="new-league" aria-label="Dodaj ligę" hidden>+</button>
+            <button id="leagues-toggle" class="icon-button" type="button" data-action="toggle-leagues"
+              aria-controls="leagues-body" aria-expanded="true" aria-label="Zwiń listę lig">▴</button>
+          </span>
         </div>
-        <div id="league-list"></div>
+        <div id="leagues-body">
+          <div class="league-filters">
+            <input id="league-search" type="search" placeholder="Szukaj: nazwa, dyscyplina, organizator" aria-label="Szukaj ligi">
+            <label id="league-mine-label" class="checkbox-inline" hidden><input id="league-mine" type="checkbox"> Moje ligi</label>
+          </div>
+          <div id="league-list" class="scroll-list"></div>
+        </div>
       </section>
 
       <section id="league" class="panel">

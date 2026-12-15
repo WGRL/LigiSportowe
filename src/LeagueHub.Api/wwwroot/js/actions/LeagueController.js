@@ -7,6 +7,10 @@ export class LeagueController extends Controller {
     const { state, api, loader } = this;
     return {
       "select-league": ({ id }) => loader.selectLeague(id),
+      "toggle-leagues": () => {
+        state.leaguesCollapsed = !state.leaguesCollapsed;
+        this.view.leagues.render();
+      },
       "new-league": () => this.#leagueForm("Nowa liga", {}, async (d) => {
         const { id } = await api("/api/leagues", "POST", d);
         state.leagues = await api("/api/leagues");
@@ -32,6 +36,12 @@ export class LeagueController extends Controller {
   /** Wybór sezonu z listy rozwijanej (zdarzenie change, nie kliknięcie). */
   selectSeason(id) {
     return this.loader.selectSeason(id);
+  }
+
+  /** Wyszukiwanie i filtr „Moje ligi” — tylko przerysowanie listy, bez pobierania danych. */
+  filterLeagues(changes) {
+    Object.assign(this.state.leagueFilter, changes);
+    this.view.leagues.render();
   }
 
   #leagueForm(title, l, save) {

@@ -520,6 +520,63 @@ h2 {
   font-weight: 650;
 }
 
+/* ---------- Lista lig: zwijanie, wyszukiwanie, osobne przewijanie ---------- */
+#leagues.collapsed {
+  min-height: 0;
+  align-self: start;
+}
+
+#leagues.collapsed .panel-heading {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.league-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding-top: 16px;
+}
+
+.league-filters input[type="search"] {
+  flex: 1 1 200px;
+  min-height: 40px;
+  padding: 8px 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  outline: none;
+}
+
+.league-filters input[type="search"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(31, 107, 69, 0.12);
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.checkbox-inline input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.scroll-list {
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+
 .list-button {
   width: 100%;
   color: inherit;

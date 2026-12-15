@@ -45,7 +45,9 @@ dispatcher.listen(document);
 
 document.addEventListener("change", (event) => {
   if (event.target.id === "season-select") notifier.run(() => leagues.selectSeason(Number(event.target.value)));
+  if (event.target.id === "league-mine") leagues.filterLeagues({ mine: event.target.checked });
 });
+$("#league-search").addEventListener("input", (event) => leagues.filterLeagues({ query: event.target.value }));
 
 // Kliknięcie w tło okna dialogowego zamyka je.
 for (const dialog of document.querySelectorAll("dialog")) {

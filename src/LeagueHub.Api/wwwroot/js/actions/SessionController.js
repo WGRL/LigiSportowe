@@ -21,6 +21,7 @@ export class SessionController extends Controller {
       "logout": async () => {
         await api("/api/auth/logout", "POST");
         state.openTeam = state.openOwnTeam = null;
+        state.leagueFilter.mine = false;
         await loader.refreshSession();
       }
     };

@@ -28,6 +28,9 @@ export class AppState {
   teamInvitations = [];   // zaproszenia zalogowanego zawodnika do drużyn w ligach
   messages = [];
   leagueTeamInvites = [];
+  // Panel lig: zwinięcie, wyszukiwanie i filtr „Moje ligi”.
+  leaguesCollapsed = false;
+  leagueFilter = { query: "", mine: false };
 
   // ---------- Uprawnienia ----------
   isOrganizer() { return !!this.user && this.league?.organizerId === this.user.id; }
@@ -38,6 +41,18 @@ export class AppState {
   team(id) { return this.teams.find((t) => t.id === id); }
   game(id) { return this.games.find((g) => g.id === id); }
   ownTeam(id) { return this.ownTeams.find((t) => t.id === id); }
+
+  // ---------- Lista lig ----------
+  /** Liga, którą użytkownik organizuje albo w której gra. */
+  isMyLeague(l) { return !!this.user && (l.organizerId === this.user.id || this.myTeams.some((t) => t.leagueId === l.id)); }
+
+  /** Ligi po wyszukiwaniu (nazwa, dyscyplina, organizator) i filtrze „Moje ligi”. */
+  visibleLeagues() {
+    const query = this.leagueFilter.query.trim().toLocaleLowerCase("pl");
+    return this.leagues.filter((l) =>
+      (!this.leagueFilter.mine || this.isMyLeague(l)) &&
+      (!query || [l.name, l.sport, l.organizer].some((text) => text?.toLocaleLowerCase("pl").includes(query))));
+  }
 
   // ---------- Kadra meczowa ----------
   /** Czy sezon dzieli kadrę na pierwszy skład i rezerwowych (organizator podał rozmiar składu). */

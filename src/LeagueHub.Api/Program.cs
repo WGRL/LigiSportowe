@@ -61,7 +61,8 @@ app.Use(async (ctx, next) =>
     }
 });
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// no-cache: przeglądarka przy każdym wczytaniu pyta serwer (ETag), więc po wdrożeniu nie pokazuje starego JS/CSS.
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
