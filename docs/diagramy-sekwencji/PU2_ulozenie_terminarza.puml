@@ -1,168 +1,66 @@
 @startuml PU2_ulozenie_terminarza
-title PU2: Ułożenie terminarza sezonu (każdy z każdym) z automatycznym doborem kadr
-skinparam sequenceMessageAlign center
-skinparam responseMessageBelowArrow true
+title PU2: Ułożenie terminarza sezonu
 autonumber
+skinparam responseMessageBelowArrow true
 
-actor "Organizator" as Org
-box "Przeglądarka (wwwroot/js)" #F4F8FF
-  boundary "GamesView" as GV
-  control "ActionDispatcher" as AD
-  participant "Notifier" as NT
-  control "GameController" as GC
-  entity "AppState" as ST
-  boundary "FormDialog" as FD
-  participant "ApiClient" as API
-  participant "DataLoader" as DL
-  boundary "AppView" as AV
-end box
-box "Serwer (ASP.NET Core)" #FFF8EC
-  participant "Potok HTTP\n(middleware, Authorization)" as PIPE
-  control "ValidationFilter" as VF
-  participant "ScheduleReq" as REQ
-  control "GameEndpoints\nPOST /seasons/{id}/schedule" as GE
-  participant "RoundRobin" as RR
-  participant "LineupService" as LS
-  participant "LineupSelector" as SEL
-  participant "AppDb\n(EF Core DbContext)" as DB
-end box
-database "MySQL / MariaDB" as SQL
+actor Organizator
+boundary GamesView
+control GameController
+boundary FormDialog
+participant ApiClient
+control ValidationFilter
+control GameEndpoints
+participant RoundRobin
+participant LineupService
+participant DataLoader
+participant AppDb
+database MySQL
 
-== Otwarcie formularza ==
-Org -> GV : klik „Ułóż terminarz”\n(data-action="generate-schedule")
-GV -> AD : zdarzenie click
-AD -> NT : run(handler)
-activate NT
-NT -> GC : #scheduleForm()
-activate GC
-GC -> ST : teams, games, templates.scheduleSystems
-ST --> GC : dane
-alt mniej niż 2 drużyny
-  GC --> NT : throw Error("potrzebne są co najmniej 2 drużyny")
-  NT -> NT : show(error.message)
-  NT --> Org : komunikat błędu
-else
-  GC -> GC : #nextSaturday(), #lineupFields()
-  GC -> FD : open("Ułóż terminarz", pola[system, firstGameAt,\nroundIntervalDays, gameIntervalMinutes, venue,\nlineupStrategy?, existing?], submit)
-  FD -> FD : showModal()
-end
-deactivate GC
-deactivate NT
+Organizator -> GamesView : klik „Ułóż terminarz”
+GamesView -> GameController : generate-schedule
+GameController -> FormDialog : open(system, termin, odstępy, miejsce)
+FormDialog --> Organizator : formularz
 
-== Wysłanie formularza ==
-Org -> FD : wypełnia parametry, „Zapisz”
-activate FD
-FD -> FD : #handleSubmit → #read(form)
-FD -> API : request("/api/seasons/{id}/schedule", "POST", data)
-activate API
-API -> PIPE : fetch POST (JSON, cookie)
-activate PIPE
-PIPE -> VF : InvokeAsync(context)
-activate VF
-VF -> REQ : Error()
-REQ -> RR : System(system)
-RR --> REQ : ScheduleSystem | null
-REQ --> VF : null | komunikat
-alt błąd walidacji
-  VF --> PIPE : 400 { message }
-else poprawne dane
-  VF -> GE : next(context)
-  activate GE
-  GE -> DB : Database.BeginTransactionAsync()
-  DB -> SQL : START TRANSACTION
-  GE -> DB : Seasons.FirstOrDefaultAsync(id, organizator = uid, status ≠ finished)
-  DB -> SQL : SELECT ... FROM seasons JOIN leagues
-  SQL --> DB : sezon | brak
-  DB --> GE : season
-  alt brak sezonu / uprawnień
-    GE --> VF : 404 NotAllowed
+Organizator -> FormDialog : parametry, „Zapisz”
+FormDialog -> ApiClient : request(POST /seasons/{id}/schedule, parametry)
+ApiClient -> ValidationFilter : HTTP POST
+ValidationFilter -> ValidationFilter : ScheduleReq.Error()
+
+alt parametry niepoprawne
+  ValidationFilter --> ApiClient : 400 + komunikat
+else poprawne
+  ValidationFilter -> GameEndpoints : ułóż terminarz
+  GameEndpoints -> AppDb : pobierz sezon i drużyny ligi
+  AppDb -> MySQL : SELECT seasons, teams
+  MySQL --> AppDb : dane
+  AppDb --> GameEndpoints : sezon, drużyny
+
+  alt brak uprawnień / < 2 drużyn / sezon ma już mecze
+    GameEndpoints --> ApiClient : 404 / 400 / 409 + komunikat
   else
-    GE -> DB : Teams.Where(LeagueId).Select(Id).ToListAsync()
-    DB -> SQL : SELECT id FROM teams
-    SQL --> DB : id drużyn
-    DB --> GE : teams
-    GE -> GE : losowe przetasowanie drużyn
-    alt teams.Count < 2
-      GE --> VF : 400 Bad
-    else existing == null i sezon ma mecze
-      GE -> DB : Games.AnyAsync(SeasonId)
-      DB -> SQL : SELECT EXISTS(...)
-      GE --> VF : 409 Conflict ("wybierz: zostaw / ułóż od nowa")
-    else
-      opt existing == "replace"
-        GE -> DB : Games.Where(nierozegrane).ExecuteDeleteAsync()
-        DB -> SQL : DELETE FROM games WHERE home_score IS NULL
-      end
-      GE -> DB : Games.Where(SeasonId).Select(Home, Away, RoundNo)
-      DB -> SQL : SELECT ...
-      SQL --> DB : istniejące mecze
-      DB --> GE : existing
-      GE -> RR : Generate(teams, legs)
-      activate RR
-      RR -> RR : metoda Bergera:\nrotacja wokół stałej pozycji,\nrewanże z zamianą gospodarza
-      RR --> GE : fixtures
-      GE -> RR : WithoutExisting(fixtures, existing, firstRound)
-      RR --> GE : brakujące mecze z nowymi numerami kolejek
-      deactivate RR
-
-      loop dla każdej kolejki
-        loop dla każdego meczu kolejki
-          GE -> GE : new Game { SeasonId, LeagueId, Home, Away,\nStartsAt, Venue, RoundNo, LineupStrategy }
-          GE -> DB : Games.Add(game); SaveChangesAsync()
-          DB -> SQL : INSERT INTO games
-          SQL --> DB : game.Id
-          GE -> LS : Draw(db, game.Id)
-          activate LS
-          LS -> DB : Games.Select(SeasonId, drużyny, strategia, TeamSize, BenchSize)
-          DB -> SQL : SELECT ...
-          LS -> DB : GameLineups.Where(GameId).ExecuteDeleteAsync()
-          DB -> SQL : DELETE FROM game_lineups
-          loop gospodarz, gość
-            LS -> DB : TeamMembers.Where(TeamId).Select(kandydat + liczba\nwystępów w sezonie).ToListAsync()
-            DB -> SQL : SELECT ... FROM team_members (+ podzapytania game_lineups)
-            SQL --> DB : kandydaci
-            DB --> LS : candidates
-            LS -> SEL : Select(candidates, size, strategy, Random)
-            SEL --> LS : picks (kapitan zawsze w składzie)
-            LS -> DB : GameLineups.AddRange(picks)
-          end
-          LS -> DB : SaveChangesAsync()
-          DB -> SQL : INSERT INTO game_lineups
-          deactivate LS
-          GE -> GE : startsAt += gameIntervalMinutes
-        end
-        GE -> GE : roundStart += roundIntervalDays\n(0 → po ostatnim meczu kolejki)
-      end
-      GE -> DB : transaction.CommitAsync()
-      DB -> SQL : COMMIT
-      GE --> VF : 200 { games, rounds, kept }
+    GameEndpoints -> RoundRobin : Generate(drużyny, liczba rund)
+    RoundRobin --> GameEndpoints : lista meczów (pary + kolejki)
+    loop dla każdego meczu
+      GameEndpoints -> AppDb : Games.Add(mecz), SaveChanges
+      AppDb -> MySQL : INSERT games
+      GameEndpoints -> LineupService : Draw(mecz)
+      LineupService -> AppDb : zawodnicy drużyn, zapis kadr
+      AppDb -> MySQL : SELECT team_members,\nINSERT game_lineups
     end
+    GameEndpoints -> AppDb : Commit
+    GameEndpoints --> ApiClient : 200 { liczba meczów, kolejek }
   end
-  deactivate GE
-  VF --> PIPE : wynik
 end
-deactivate VF
-note over PIPE, SQL : wyjątek bazy (FK/CHECK/duplikat) → middleware w Program.cs → 400/409,\ntransakcja nie zatwierdzona (rollback przy Dispose)
-PIPE --> API : odpowiedź HTTP
-deactivate PIPE
 
-alt res.ok
-  API --> FD : { games, rounds, kept }
-  FD -> NT : show("Dodano N meczów w K kolejkach", true)
-  FD -> DL : reload()  (onSaved)
-  activate DL
-  DL -> API : GET /seasons/{id}/games, GET /seasons/{id}/standings
-  API --> DL : dane
-  DL -> ST : games, standings
-  DL -> AV : render()
-  AV --> Org : terminarz podzielony na kolejki
-  deactivate DL
-  FD -> FD : close()
-else błąd (400 / 404 / 409)
-  API --> FD : throw Error(message)
-  FD -> FD : #form-message = message
-  note right of FD : przy 409 organizator\nwybiera opcję „existing”
+alt błąd
+  ApiClient --> FormDialog : wyjątek z komunikatem
+  FormDialog --> Organizator : komunikat w formularzu
+else sukces
+  ApiClient --> FormDialog : wynik
+  FormDialog -> DataLoader : reload()
+  DataLoader -> ApiClient : GET mecze sezonu
+  ApiClient --> DataLoader : terminarz
+  DataLoader -> GamesView : render()
+  GamesView --> Organizator : terminarz podzielony na kolejki
 end
-deactivate API
-deactivate FD
 @enduml

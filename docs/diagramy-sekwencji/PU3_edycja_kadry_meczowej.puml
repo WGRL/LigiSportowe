@@ -1,151 +1,62 @@
 @startuml PU3_edycja_kadry_meczowej
-title PU3: Ręczna edycja kadry meczowej drużyny (kapitan / organizator)
-skinparam sequenceMessageAlign center
-skinparam responseMessageBelowArrow true
+title PU3: Ręczna edycja kadry meczowej
 autonumber
+skinparam responseMessageBelowArrow true
 
-actor "Kapitan / Organizator" as U
-box "Przeglądarka (wwwroot/js)" #F4F8FF
-  boundary "GamesView" as GV
-  control "ActionDispatcher" as AD
-  participant "Notifier" as NT
-  control "GameController" as GC
-  entity "AppState" as ST
-  boundary "FormDialog" as FD
-  participant "ApiClient" as API
-  participant "DataLoader" as DL
-  boundary "AppView" as AV
-end box
-box "Serwer (ASP.NET Core)" #FFF8EC
-  participant "Potok HTTP\n(middleware, Authorization)" as PIPE
-  control "ValidationFilter" as VF
-  participant "LineupReq" as REQ
-  control "TeamEndpoints\nGET /teams/{id}/players" as TE
-  control "GameEndpoints\nPUT /games/{id}/lineup" as GE
-  participant "LineupService" as LS
-  participant "AppDb\n(EF Core DbContext)" as DB
-end box
-database "MySQL / MariaDB" as SQL
+actor "Kapitan /\nOrganizator" as User
+boundary GamesView
+control GameController
+boundary FormDialog
+participant ApiClient
+control ValidationFilter
+control GameEndpoints
+participant LineupService
+participant DataLoader
+participant AppDb
+database MySQL
 
-== Otwarcie formularza kadry ==
-U -> GV : klik „Edytuj” przy kadrze drużyny\n(data-action="edit-lineup", data-id=gameId, data-user=teamId)
-GV -> AD : zdarzenie click
-AD -> NT : run(handler)
-activate NT
-NT -> GC : #lineupForm(gameId, teamId)
-activate GC
-GC -> API : request("/api/teams/{teamId}/players")
-activate API
-API -> PIPE : fetch GET
-PIPE -> TE : handler
-activate TE
-TE -> DB : TeamMembers.Where(TeamId).Select(...)
-DB -> SQL : SELECT ... FROM team_members JOIN users
-SQL --> DB : zawodnicy
-DB --> TE : lista
-TE --> PIPE : 200 [members]
-deactivate TE
-PIPE --> API : odpowiedź
-API --> GC : members
-deactivate API
-GC -> ST : lineup, season (teamSize, benchSize), team(teamId)
-ST --> GC : obecna kadra, limity
-GC -> GC : sortowanie wg slotu w obecnej kadrze,\nwybór ról (skład / rezerwa / poza kadrą)
-alt drużyna nie ma zawodników
-  GC --> NT : throw Error("Drużyna nie ma zawodników")
-  NT --> U : komunikat błędu
-else
-  GC -> FD : open("Kadra: <drużyna>", pole wyboru roli\ndla każdego zawodnika, submit)
-  FD -> FD : showModal()
-end
-deactivate GC
-deactivate NT
+User -> GamesView : klik „Edytuj” przy kadrze
+GamesView -> GameController : edit-lineup(mecz, drużyna)
+GameController -> ApiClient : request(GET /teams/{id}/players)
+ApiClient --> GameController : zawodnicy drużyny
+GameController -> FormDialog : open(rola dla każdego zawodnika)
+FormDialog --> User : formularz
 
-== Zapis kadry ==
-U -> FD : ustawia role zawodników, „Zapisz”
-activate FD
-FD -> FD : #handleSubmit → #read(form)
-FD -> GC : submit(data)
-activate GC
-GC -> GC : pick("starter"), pick("substitute")
-GC -> API : request("/api/games/{id}/lineup", "PUT",\n{ teamId, starters[], substitutes[] })
-activate API
-API -> PIPE : fetch PUT (JSON, cookie)
-activate PIPE
-PIPE -> VF : InvokeAsync(context)
-activate VF
-VF -> REQ : Error()
-REQ --> VF : null | komunikat
-alt brak drużyny, duplikat zawodnika, > 100 osób
-  VF --> PIPE : 400 { message }
+User -> FormDialog : wybiera skład i rezerwowych, „Zapisz”
+FormDialog -> ApiClient : request(PUT /games/{id}/lineup,\n{ teamId, starters, substitutes })
+ApiClient -> ValidationFilter : HTTP PUT
+ValidationFilter -> ValidationFilter : LineupReq.Error()
+
+alt dane niepoprawne (np. zawodnik dwa razy)
+  ValidationFilter --> ApiClient : 400 + komunikat
 else poprawne
-  VF -> GE : next(context)
-  activate GE
-  GE -> GE : EditableLineup(db, id, uid, teamId)
-  GE -> DB : Games.Where(mecz nierozegrany, sezon ≠ finished,\ndrużyna gra w meczu, organizator LUB kapitan)\n.Select(TeamSize, BenchSize)
-  DB -> SQL : SELECT ... FROM games JOIN seasons JOIN leagues\nWHERE ... OR EXISTS(team_members is_captain)
-  SQL --> DB : limity | brak
-  DB --> GE : season
-  alt brak (brak uprawnień / mecz rozegrany / sezon zakończony)
-    GE --> VF : 404 NotAllowed
-  else przekroczony limit składu lub ławki
-    GE --> VF : 400 "Pierwszy skład: maks. N" / "Rezerwowi: maks. M"
-  else
-    GE -> DB : TeamMembers.Where(TeamId).Select(UserId)
-    DB -> SQL : SELECT user_id FROM team_members
-    SQL --> DB : członkowie
-    DB --> GE : members
-    alt ktoś spoza drużyny
-      GE --> VF : 400 "W kadrze mogą być tylko zawodnicy tej drużyny"
-    else
-      GE -> DB : BeginTransactionAsync()
-      DB -> SQL : START TRANSACTION
-      GE -> LS : Set(db, gameId, teamId, starters, substitutes)
-      activate LS
-      LS -> DB : GameLineups.Where(GameId, TeamId).ExecuteDeleteAsync()
-      DB -> SQL : DELETE FROM game_lineups WHERE ...
-      LS -> LS : starters → "starter", substitutes → "substitute",\nslot = 1..n
-      LS -> DB : GameLineups.AddRange(...); SaveChangesAsync()
-      DB -> SQL : INSERT INTO game_lineups
-      deactivate LS
-      GE -> DB : CommitAsync()
-      DB -> SQL : COMMIT
-      GE --> VF : 204 NoContent
-    end
-  end
-  deactivate GE
-  VF --> PIPE : wynik
-end
-deactivate VF
-PIPE --> API : odpowiedź HTTP
-deactivate PIPE
+  ValidationFilter -> GameEndpoints : zapisz kadrę
+  GameEndpoints -> AppDb : sprawdź uprawnienia i limity sezonu,\npobierz członków drużyny
+  AppDb -> MySQL : SELECT games, seasons, team_members
+  MySQL --> AppDb : dane
+  AppDb --> GameEndpoints : limity, członkowie
 
-alt res.ok
-  API --> GC : null
-  GC --> FD
-  FD -> DL : reload()  (onSaved)
-  activate DL
-  DL -> DL : loadMine → selectLeague → selectSeason
-  DL -> DL : loadPlayers()
-  DL -> API : request("/api/games/{openGame}/lineup")
-  API -> GE : GET /games/{id}/lineup
-  GE -> DB : GameLineups.Where(GameId).OrderBy(TeamId, Slot)
-  DB -> SQL : SELECT ... FROM game_lineups JOIN users
-  SQL --> DB : kadra
-  DB --> GE : lista
-  GE --> API : 200 [lineup]
-  API --> DL : lineup
-  DL -> ST : lineup
-  DL -> AV : render()
-  AV --> U : zaktualizowana kadra meczu
-  deactivate DL
-  FD -> FD : close()
-else błąd HTTP
-  API --> GC : throw Error(message)
-  GC --> FD : wyjątek
-  FD -> FD : #form-message = message
+  alt brak uprawnień / mecz rozegrany
+    GameEndpoints --> ApiClient : 404 + komunikat
+  else za dużo zawodników / zawodnik spoza drużyny
+    GameEndpoints --> ApiClient : 400 + komunikat
+  else
+    GameEndpoints -> LineupService : Set(mecz, drużyna, skład, rezerwowi)
+    LineupService -> AppDb : usuń starą kadrę, dodaj nową
+    AppDb -> MySQL : DELETE + INSERT game_lineups
+    GameEndpoints --> ApiClient : 204
+  end
 end
-deactivate API
-deactivate GC
-deactivate FD
+
+alt błąd
+  ApiClient --> FormDialog : wyjątek z komunikatem
+  FormDialog --> User : komunikat w formularzu
+else sukces
+  ApiClient --> FormDialog : OK
+  FormDialog -> DataLoader : reload()
+  DataLoader -> ApiClient : GET /games/{id}/lineup
+  ApiClient --> DataLoader : nowa kadra
+  DataLoader -> GamesView : render()
+  GamesView --> User : zaktualizowana kadra
+end
 @enduml

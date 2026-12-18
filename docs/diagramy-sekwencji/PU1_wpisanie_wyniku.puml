@@ -1,143 +1,53 @@
 @startuml PU1_wpisanie_wyniku
-title PU1: Wpisanie wyniku meczu i przeliczenie tabeli
-skinparam sequenceMessageAlign center
-skinparam responseMessageBelowArrow true
+title PU1: Wpisanie wyniku meczu
 autonumber
+skinparam responseMessageBelowArrow true
 
-actor "Organizator" as Org
-box "Przeglądarka (wwwroot/js)" #F4F8FF
-  boundary "GamesView" as GV
-  control "ActionDispatcher" as AD
-  participant "Notifier" as NT
-  control "GameController" as GC
-  entity "AppState" as ST
-  boundary "FormDialog" as FD
-  participant "ApiClient" as API
-  participant "DataLoader" as DL
-  boundary "AppView" as AV
-end box
-box "Serwer (ASP.NET Core)" #FFF8EC
-  participant "Potok HTTP\n(middleware, Authorization)" as PIPE
-  control "ValidationFilter" as VF
-  participant "ResultReq" as REQ
-  control "GameEndpoints\nPUT /games/{id}/result" as GE
-  control "SeasonEndpoints\nGET /seasons/{id}/standings" as SE
-  participant "AppDb\n(EF Core DbContext)" as DB
-end box
-database "MySQL / MariaDB" as SQL
+actor Organizator
+boundary GamesView
+control GameController
+boundary FormDialog
+participant ApiClient
+control ValidationFilter
+control GameEndpoints
+participant DataLoader
+participant AppDb
+database MySQL
 
-== Otwarcie formularza wyniku ==
-Org -> GV : klik „Wynik” / „Popraw”\n(data-action="set-result", data-id)
-GV -> AD : zdarzenie click (delegacja)
-AD -> AD : closest("[data-action]")\n#actions["set-result"]
-AD -> NT : run(handler)
-activate NT
-NT -> GC : handler({ id, user })
-activate GC
-GC -> ST : game(id)
-ST --> GC : g { homeTeam, awayTeam, homeScore, awayScore }
-GC -> FD : open("Wynik: A — B", pola[homeScore, awayScore], submit)
-activate FD
-FD -> FD : #field(f) dla każdego pola
-FD -> FD : showModal()
-FD --> GC
-deactivate FD
-GC --> NT
-deactivate GC
-deactivate NT
+Organizator -> GamesView : klik „Wynik”
+GamesView -> GameController : set-result(id)
+GameController -> FormDialog : open(pola wyniku)
+FormDialog --> Organizator : formularz
 
-== Zatwierdzenie wyniku ==
-Org -> FD : wpisuje wyniki, klik „Zapisz” (submit)
-activate FD
-FD -> FD : #handleSubmit(event)\n#read(form) → { homeScore, awayScore }
-FD -> API : request("/api/games/{id}/result", "PUT", data)
-activate API
-API -> PIPE : fetch PUT (JSON, cookie leaguehub.auth)
-activate PIPE
+Organizator -> FormDialog : wpisuje wynik, „Zapisz”
+FormDialog -> ApiClient : request(PUT /games/{id}/result, wynik)
+ApiClient -> ValidationFilter : HTTP PUT
+ValidationFilter -> ValidationFilter : ResultReq.Error()
 
-alt brak sesji
-  PIPE --> API : 401
-else zalogowany
-  PIPE -> VF : InvokeAsync(context)
-  activate VF
-  VF -> REQ : Error()
-  REQ --> VF : null | komunikat
-  alt dane niepoprawne (np. jeden wynik pusty, wynik > 999)
-    VF --> PIPE : 400 { message }
-  else dane poprawne
-    VF -> GE : next(context)
-    activate GE
-    GE -> GE : principal.Uid()
-    GE -> DB : Games.Where(id, organizator = uid,\nsezon "ongoing").ExecuteUpdateAsync(HomeScore, AwayScore)
-    activate DB
-    DB -> SQL : UPDATE games JOIN seasons JOIN leagues\nSET home_score, away_score WHERE ...
-    SQL --> DB : liczba zmienionych wierszy
-    DB --> GE : changed
-    deactivate DB
-    GE -> GE : SecurityExtensions.Done(changed)
-    alt changed > 0
-      GE --> VF : 204 NoContent
-    else 0 wierszy (brak meczu, brak uprawnień, sezon nie trwa)
-      GE --> VF : 404 { message }
-    end
-    deactivate GE
-    VF --> PIPE : wynik
+alt wynik niepoprawny
+  ValidationFilter --> ApiClient : 400 + komunikat
+else wynik poprawny
+  ValidationFilter -> GameEndpoints : zapisz wynik
+  GameEndpoints -> AppDb : Games.Where(mecz, organizator, sezon trwa)\n.ExecuteUpdateAsync(wynik)
+  AppDb -> MySQL : UPDATE games
+  MySQL --> AppDb : liczba zmienionych wierszy
+  AppDb --> GameEndpoints : changed
+  alt changed = 0
+    GameEndpoints --> ApiClient : 404 (brak uprawnień / sezon nie trwa)
+  else
+    GameEndpoints --> ApiClient : 204
   end
-  deactivate VF
 end
-PIPE --> API : odpowiedź HTTP
-deactivate PIPE
 
-alt res.ok
-  API --> FD : null
-else błąd HTTP
-  API --> FD : throw Error(message, status)
-  FD -> FD : #form-message = error.message
-  note right of FD : okno zostaje otwarte,\nużytkownik poprawia dane
+alt błąd
+  ApiClient --> FormDialog : wyjątek z komunikatem
+  FormDialog --> Organizator : komunikat w formularzu
+else sukces
+  ApiClient --> FormDialog : OK
+  FormDialog -> DataLoader : reload()
+  DataLoader -> ApiClient : GET mecze i tabela sezonu
+  ApiClient --> DataLoader : dane (tabela przeliczona z wyników)
+  DataLoader -> GamesView : render()
+  GamesView --> Organizator : nowy wynik i tabela
 end
-deactivate API
-
-== Odświeżenie danych i tabeli (onSaved) ==
-FD -> DL : reload()
-activate DL
-DL -> DL : loadMine()
-DL -> DL : selectLeague(league.id, season.id)
-DL -> DL : selectSeason(season.id)
-par
-  DL -> API : request("/api/seasons/{id}/games")
-  API -> GE : GET /seasons/{id}/games
-  GE -> DB : Games.Where(SeasonId).Select(...).ToListAsync()
-  DB -> SQL : SELECT ... FROM games JOIN teams
-  SQL --> DB : wiersze
-  DB --> GE : lista meczów
-  GE --> API : 200 [mecze]
-  API --> DL : games
-else
-  DL -> API : request("/api/seasons/{id}/standings")
-  API -> SE : GET /seasons/{id}/standings
-  activate SE
-  SE -> DB : Seasons.FirstOrDefaultAsync(id)
-  DB -> SQL : SELECT ... FROM seasons
-  SQL --> DB : sezon (punktacja Z/R/P)
-  DB --> SE : season
-  SE -> DB : Games.Where(SeasonId).Select(...).ToListAsync()
-  DB -> SQL : SELECT ... FROM games JOIN teams
-  SQL --> DB : mecze z wynikami
-  DB --> SE : games
-  SE -> SE : grupowanie po drużynie,\nM/Z/R/P, bramki, punkty,\nsortowanie
-  SE --> API : 200 [tabela]
-  deactivate SE
-  API --> DL : standings
-end
-DL -> ST : games, standings
-DL -> DL : loadPlayers()
-DL -> AV : render()
-activate AV
-AV -> AV : StandingsView.render(), GamesView.render(), ...
-AV --> Org : zaktualizowany terminarz i tabela
-deactivate AV
-DL --> FD
-deactivate DL
-FD -> FD : close()
-deactivate FD
 @enduml
