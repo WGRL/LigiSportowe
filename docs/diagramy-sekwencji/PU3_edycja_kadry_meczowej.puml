@@ -5,21 +5,23 @@ skinparam responseMessageBelowArrow true
 
 actor "Kapitan /\nOrganizator" as User
 boundary GamesView
+control ActionDispatcher
 control GameController
 boundary FormDialog
 participant ApiClient
+participant DataLoader
 control ValidationFilter
 control GameEndpoints
 participant LineupService
-participant DataLoader
 participant AppDb
 database MySQL
 
 User -> GamesView : klik „Edytuj” przy kadrze
-GamesView -> GameController : edit-lineup(mecz, drużyna)
+GamesView -> ActionDispatcher : data-action="edit-lineup"
+ActionDispatcher -> GameController : edit-lineup(mecz, drużyna)
 GameController -> ApiClient : request(GET /teams/{id}/players)
 ApiClient --> GameController : zawodnicy drużyny
-GameController -> FormDialog : open(rola dla każdego zawodnika)
+GameController -> FormDialog : open(rola dla każdego zawodnika,\nwypełnione obecną kadrą)
 FormDialog --> User : formularz
 
 User -> FormDialog : wybiera skład i rezerwowych, „Zapisz”
@@ -36,14 +38,16 @@ else poprawne
   MySQL --> AppDb : dane
   AppDb --> GameEndpoints : limity, członkowie
 
-  alt brak uprawnień / mecz rozegrany
+  alt brak uprawnień / mecz rozegrany / sezon zakończony
     GameEndpoints --> ApiClient : 404 + komunikat
   else za dużo zawodników / zawodnik spoza drużyny
     GameEndpoints --> ApiClient : 400 + komunikat
   else
+    GameEndpoints -> AppDb : BeginTransaction
     GameEndpoints -> LineupService : Set(mecz, drużyna, skład, rezerwowi)
     LineupService -> AppDb : usuń starą kadrę, dodaj nową
     AppDb -> MySQL : DELETE + INSERT game_lineups
+    GameEndpoints -> AppDb : Commit
     GameEndpoints --> ApiClient : 204
   end
 end
@@ -54,7 +58,7 @@ alt błąd
 else sukces
   ApiClient --> FormDialog : OK
   FormDialog -> DataLoader : reload()
-  DataLoader -> ApiClient : GET /games/{id}/lineup
+  DataLoader -> ApiClient : GET dane sezonu i kadra meczu
   ApiClient --> DataLoader : nowa kadra
   DataLoader -> GamesView : render()
   GamesView --> User : zaktualizowana kadra

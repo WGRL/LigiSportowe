@@ -5,17 +5,19 @@ skinparam responseMessageBelowArrow true
 
 actor Organizator
 boundary GamesView
+control ActionDispatcher
 control GameController
 boundary FormDialog
 participant ApiClient
+participant DataLoader
 control ValidationFilter
 control GameEndpoints
-participant DataLoader
 participant AppDb
 database MySQL
 
 Organizator -> GamesView : klik „Wynik”
-GamesView -> GameController : set-result(id)
+GamesView -> ActionDispatcher : data-action="set-result"
+ActionDispatcher -> GameController : set-result(id)
 GameController -> FormDialog : open(pola wyniku)
 FormDialog --> Organizator : formularz
 

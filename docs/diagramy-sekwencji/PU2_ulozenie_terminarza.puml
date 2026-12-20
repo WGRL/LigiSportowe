@@ -5,19 +5,21 @@ skinparam responseMessageBelowArrow true
 
 actor Organizator
 boundary GamesView
+control ActionDispatcher
 control GameController
 boundary FormDialog
 participant ApiClient
+participant DataLoader
 control ValidationFilter
 control GameEndpoints
 participant RoundRobin
 participant LineupService
-participant DataLoader
 participant AppDb
 database MySQL
 
 Organizator -> GamesView : klik „Ułóż terminarz”
-GamesView -> GameController : generate-schedule
+GamesView -> ActionDispatcher : data-action="generate-schedule"
+ActionDispatcher -> GameController : generate-schedule
 GameController -> FormDialog : open(system, termin, odstępy, miejsce)
 FormDialog --> Organizator : formularz
 
@@ -30,15 +32,16 @@ alt parametry niepoprawne
   ValidationFilter --> ApiClient : 400 + komunikat
 else poprawne
   ValidationFilter -> GameEndpoints : ułóż terminarz
+  GameEndpoints -> AppDb : BeginTransaction
   GameEndpoints -> AppDb : pobierz sezon i drużyny ligi
   AppDb -> MySQL : SELECT seasons, teams
   MySQL --> AppDb : dane
   AppDb --> GameEndpoints : sezon, drużyny
 
-  alt brak uprawnień / < 2 drużyn / sezon ma już mecze
+  alt brak uprawnień / < 2 drużyn / są mecze, a nie wybrano co z nimi zrobić
     GameEndpoints --> ApiClient : 404 / 400 / 409 + komunikat
   else
-    GameEndpoints -> RoundRobin : Generate(drużyny, liczba rund)
+    GameEndpoints -> RoundRobin : Generate(drużyny w losowej kolejności, system)
     RoundRobin --> GameEndpoints : lista meczów (pary + kolejki)
     loop dla każdego meczu
       GameEndpoints -> AppDb : Games.Add(mecz), SaveChanges
