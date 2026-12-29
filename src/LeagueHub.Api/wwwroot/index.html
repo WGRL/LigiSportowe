@@ -23,16 +23,7 @@
       <a href="#own-teams">Moje drużyny</a>
     </nav>
 
-    <div class="auth-actions">
-      <button id="notifications-button" class="icon-button notifications-button" type="button" data-action="open-notifications" aria-label="Powiadomienia" hidden>
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-        <span id="notifications-badge" class="badge" hidden></span>
-      </button>
-      <span id="user-label" class="user-label" hidden></span>
-      <button id="login-button" class="button button-primary" type="button" data-action="login">Zaloguj się</button>
-      <button id="profile-button" class="button button-ghost" type="button" data-action="edit-profile" hidden>Edytuj nazwę</button>
-      <button id="logout-button" class="button button-ghost" type="button" data-action="logout" hidden>Wyloguj</button>
-    </div>
+    <div id="account" class="auth-actions"></div>
   </header>
 
   <main id="top">
@@ -42,77 +33,18 @@
         <p class="hero-copy">Tabela liczy się sama po każdym wyniku. Organizator prowadzi sezon, kapitanowie dbają o składy, a wszyscy widzą aktualny terminarz.</p>
       </div>
 
-      <aside class="summary-card" aria-label="Podsumowanie">
-        <div class="summary-item"><span class="summary-label">Ligi</span><strong id="league-count">—</strong></div>
-        <div class="summary-item"><span class="summary-label">Nadchodzące mecze</span><strong id="upcoming-count">—</strong></div>
-        <div class="summary-item"><span class="summary-label">Moje drużyny</span><strong id="my-teams">—</strong></div>
-      </aside>
+      <aside id="summary" class="summary-card" aria-label="Podsumowanie"></aside>
     </section>
 
     <section class="dashboard shell" aria-label="Panel ligi">
-      <section id="leagues" class="panel">
-        <div class="panel-heading">
-          <div><p class="section-kicker">Rozgrywki</p><h2>Ligi</h2></div>
-          <button class="icon-button" type="button" data-action="new-league" aria-label="Dodaj ligę" hidden>+</button>
-        </div>
-        <div class="league-filters">
-          <input id="league-search" type="search" placeholder="Szukaj: nazwa, dyscyplina, organizator" aria-label="Szukaj ligi">
-          <label id="league-mine-label" class="checkbox-inline" hidden><input id="league-mine" type="checkbox"> Moje ligi</label>
-        </div>
-        <div id="league-list" class="scroll-list"></div>
-      </section>
-
-      <section id="league" class="panel">
-        <div class="panel-heading">
-          <div><p class="section-kicker" id="league-sport">Liga</p><h2 id="league-name">Wybierz ligę</h2></div>
-          <button class="button button-ghost button-small" type="button" data-action="edit-league" hidden>Edytuj</button>
-        </div>
-        <div id="league-info"></div>
-      </section>
-
-      <section id="standings" class="panel panel-wide">
-        <div class="panel-heading">
-          <div><p class="section-kicker">Liczona automatycznie</p><h2>Tabela</h2></div>
-        </div>
-        <div id="standings-table" class="scroll-list"></div>
-      </section>
-
-      <section id="schedule" class="panel">
-        <div class="panel-heading">
-          <div><p class="section-kicker">Najbliższe</p><h2>Terminarz</h2></div>
-          <span class="toolbar">
-            <button class="button button-ghost button-small" type="button" data-action="generate-schedule" hidden>Ułóż terminarz</button>
-            <button class="icon-button" type="button" data-action="new-game" aria-label="Dodaj mecz" hidden>+</button>
-          </span>
-        </div>
-        <div id="schedule-list" class="scroll-list"></div>
-      </section>
-
-      <section id="results" class="panel">
-        <div class="panel-heading">
-          <div><p class="section-kicker">Rozegrane</p><h2>Wyniki</h2></div>
-        </div>
-        <div id="result-list" class="scroll-list"></div>
-      </section>
-
-      <section id="teams" class="panel panel-wide">
-        <div class="panel-heading">
-          <div><p class="section-kicker">Uczestnicy</p><h2>Drużyny</h2></div>
-          <span class="toolbar">
-            <button class="button button-ghost button-small" type="button" data-action="invite-team" hidden>Zaproś drużynę spoza ligi</button>
-            <button class="icon-button" type="button" data-action="new-team" aria-label="Dodaj drużynę" hidden>+</button>
-          </span>
-        </div>
-        <div id="team-list" class="scroll-list"></div>
-      </section>
-
-      <section id="own-teams" class="panel panel-wide">
-        <div class="panel-heading">
-          <div><p class="section-kicker">Poza ligą</p><h2>Moje drużyny</h2></div>
-          <button class="icon-button" type="button" data-action="new-own-team" aria-label="Załóż drużynę" hidden>+</button>
-        </div>
-        <div id="own-team-list" class="scroll-list"></div>
-      </section>
+      <!-- Zawartość paneli rysuje js/panels/ -->
+      <section id="leagues" class="panel"></section>
+      <section id="league" class="panel"></section>
+      <section id="standings" class="panel panel-wide"></section>
+      <section id="schedule" class="panel"></section>
+      <section id="results" class="panel"></section>
+      <section id="teams" class="panel panel-wide"></section>
+      <section id="own-teams" class="panel panel-wide"></section>
     </section>
   </main>
 
@@ -123,68 +55,16 @@
 
   <p id="notice" class="notice" role="alert" hidden></p>
 
-  <dialog id="auth-dialog" class="dialog">
-    <div class="dialog-card">
-      <button class="dialog-close" type="button" data-action="close-dialog" aria-label="Zamknij">×</button>
-
-      <section id="login-view">
-        <p class="section-kicker">Konto</p>
-        <h2>Zaloguj się</h2>
-        <form id="login-form" class="form" novalidate>
-          <label>Nazwa użytkownika
-            <input name="username" autocomplete="username" minlength="3" maxlength="32" required>
-          </label>
-          <label>Hasło
-            <input name="password" type="password" autocomplete="current-password" maxlength="72" required>
-          </label>
-          <p id="login-message" class="form-message" role="status"></p>
-          <button class="button button-primary button-block" type="submit">Zaloguj się</button>
-        </form>
-        <p class="dialog-switch">Nie masz konta? <button class="text-button" type="button" data-action="show-register">Zarejestruj się</button></p>
-      </section>
-
-      <section id="register-view" hidden>
-        <p class="section-kicker">Nowe konto</p>
-        <h2>Rejestracja</h2>
-        <form id="register-form" class="form" novalidate>
-          <label>Nazwa użytkownika
-            <input name="username" autocomplete="username" minlength="3" maxlength="32" required>
-            <small class="hint">3–32 znaki: litery, cyfry, . _ -.</small>
-          </label>
-          <label>Nazwa wyświetlana
-            <input name="displayName" autocomplete="name" maxlength="100" required>
-            <small class="hint">Może się powtarzać i będzie widoczna w drużynach.</small>
-          </label>
-          <label>Hasło
-            <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
-            <small class="hint">Min. 8 znaków, 1 wielka litera i 1 cyfra.</small>
-          </label>
-          <label>Powtórz hasło
-            <input name="passwordRepeat" type="password" autocomplete="new-password" maxlength="72" required>
-          </label>
-          <p id="register-message" class="form-message" role="status"></p>
-          <button class="button button-primary button-block" type="submit">Utwórz konto</button>
-        </form>
-        <p class="dialog-switch">Masz już konto? <button class="text-button" type="button" data-action="show-login">Wróć do logowania</button></p>
-      </section>
-    </div>
-  </dialog>
-
   <dialog id="form-dialog" class="dialog">
     <div class="dialog-card">
-      <button class="dialog-close" type="button" data-action="close-dialog" aria-label="Zamknij">×</button>
-      <h2 id="form-title"></h2>
-      <form id="edit-form" class="form">
-        <div id="form-fields" class="form"></div>
-        <p id="form-message" class="form-message" role="status"></p>
-        <button class="button button-primary button-block" type="submit">Zapisz</button>
-      </form>
+      <button class="dialog-close" type="button" aria-label="Zamknij">×</button>
+      <div id="form-content"></div>
     </div>
   </dialog>
 
   <dialog id="notifications-dialog" class="dialog">
     <div class="dialog-card">
-      <button class="dialog-close" type="button" data-action="close-dialog" aria-label="Zamknij">×</button>
+      <button class="dialog-close" type="button" aria-label="Zamknij">×</button>
       <p class="section-kicker">Konto</p>
       <h2>Powiadomienia</h2>
       <div id="notifications-list"></div>

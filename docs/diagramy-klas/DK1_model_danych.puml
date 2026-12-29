@@ -1,0 +1,104 @@
+@startuml DK1_model_danych
+title Diagram klas: model danych (Data/Entities.cs)
+hide empty members
+hide circle
+skinparam nodesep 70
+skinparam ranksep 80
+
+class User {
+  Id : long
+  Username : string
+  DisplayName : string
+  PasswordHash : string
+}
+class League {
+  Id : long
+  Name : string
+  Sport : string
+  Description : string?
+}
+class Season {
+  Id : long
+  Name : string
+  StartsOn : DateTime?
+  EndsOn : DateTime?
+  PointsWin : int
+  PointsDraw : int
+  PointsLoss : int
+  Status : string
+  TeamSize : int?
+  BenchSize : int?
+}
+class Team {
+  Id : long
+  Name : string
+}
+class TeamMember {
+  IsCaptain : bool
+  JoinedAt : DateTime
+}
+class Game {
+  Id : long
+  StartsAt : DateTime
+  Venue : string?
+  HomeScore : int?
+  AwayScore : int?
+  RoundNo : int?
+  LineupStrategy : string
+}
+class GameLineup {
+  Role : string
+  Slot : int
+}
+class IndependentTeam {
+  Id : long
+  Name : string
+}
+class IndependentTeamMember
+class TeamInvitation {
+  Id : long
+  CreatedAt : DateTime
+}
+class LeagueInvitation {
+  Id : long
+  CreatedAt : DateTime
+}
+class LeagueTeamInvitation {
+  Id : long
+  CreatedAt : DateTime
+}
+class Notification {
+  Id : long
+  Message : string
+  CreatedAt : DateTime
+}
+
+User "1" -- "*" League : organizator
+League "1" *-- "*" Season
+League "1" *-- "*" Team
+Season "1" *-- "*" Game
+Team "1" -- "*" Game : gospodarz
+Team "1" -- "*" Game : gość
+Team "1" *-- "*" TeamMember
+User "1" -- "*" TeamMember
+Game "1" *-- "*" GameLineup
+User "1" -- "*" GameLineup
+
+User "1" -- "*" IndependentTeam : właściciel
+IndependentTeam "1" *-- "*" IndependentTeamMember
+User "1" -- "*" IndependentTeamMember
+IndependentTeam "0..1" -- "*" Team : powstała z
+
+IndependentTeam "1" *-- "*" TeamInvitation
+User "1" -- "*" TeamInvitation : zaproszony
+League "1" *-- "*" LeagueInvitation
+IndependentTeam "1" -- "*" LeagueInvitation
+Team "1" *-- "*" LeagueTeamInvitation
+User "1" -- "*" LeagueTeamInvitation : zaproszony
+User "1" *-- "*" Notification
+
+note bottom of TeamInvitation
+  Każde z trzech zaproszeń wskazuje też
+  użytkownika, który je wysłał (Inviter).
+end note
+@enduml

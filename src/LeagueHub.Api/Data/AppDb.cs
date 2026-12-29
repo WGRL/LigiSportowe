@@ -1,5 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-
 namespace LeagueHub.Api.Data;
 
 /// <summary>Kontekst EF Core: jedna instancja na żądanie HTTP (rejestracja w Program.cs).</summary>

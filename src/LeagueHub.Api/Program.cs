@@ -1,9 +1,6 @@
-using LeagueHub.Api.Data;
 using LeagueHub.Api.Endpoints;
-using LeagueHub.Api.Infrastructure;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -77,6 +74,7 @@ SeasonEndpoints.Map(api, user);
 TeamEndpoints.Map(user);
 IndependentTeamEndpoints.Map(user);
 LeagueInvitationEndpoints.Map(user);
+NotificationEndpoints.Map(user);
 GameEndpoints.Map(api, user);
 
 app.Run();

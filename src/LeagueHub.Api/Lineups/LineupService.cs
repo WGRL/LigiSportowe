@@ -1,6 +1,3 @@
-using LeagueHub.Api.Data;
-using Microsoft.EntityFrameworkCore;
-
 namespace LeagueHub.Api.Lineups;
 
 public static class LineupService

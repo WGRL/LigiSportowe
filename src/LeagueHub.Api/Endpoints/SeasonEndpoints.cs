@@ -1,9 +1,4 @@
-using System.Security.Claims;
-using LeagueHub.Api.Contracts;
-using LeagueHub.Api.Data;
-using LeagueHub.Api.Infrastructure;
 using LeagueHub.Api.Lineups;
-using Microsoft.EntityFrameworkCore;
 
 namespace LeagueHub.Api.Endpoints;
 
@@ -14,21 +9,21 @@ public static class SeasonEndpoints
         api.MapGet("/leagues/{id:long}/seasons", (long id, AppDb db) => db.Seasons.Where(s => s.LeagueId == id).OrderByDescending(s => s.Id)
             .Select(s => new
             {
-                id = s.Id, name = s.Name, startsOn = s.StartsOn, endsOn = s.EndsOn,
-                pointsWin = s.PointsWin, pointsDraw = s.PointsDraw, pointsLoss = s.PointsLoss,
-                status = s.Status, teamSize = s.TeamSize, benchSize = s.BenchSize
+                s.Id, s.Name, s.StartsOn, s.EndsOn,
+                s.PointsWin, s.PointsDraw, s.PointsLoss,
+                s.Status, s.TeamSize, s.BenchSize
             })
             .ToListAsync());
 
         user.MapPost("/leagues/{id:long}/seasons", async (long id, SeasonReq request, ClaimsPrincipal principal, AppDb db) =>
         {
             var uid = principal.Uid();
-            if (!await db.Leagues.AnyAsync(l => l.Id == id && l.OrganizerId == uid)) return SecurityExtensions.NotAllowed();
+            if (!await db.Leagues.AnyAsync(l => l.Id == id && l.OrganizerId == uid)) return NotAllowed();
             var season = new Season { LeagueId = id };
             Fill(season, request);
             db.Seasons.Add(season);
             await db.SaveChangesAsync();
-            return Results.Ok(new { id = season.Id });
+            return Results.Ok(new { season.Id });
         });
 
         // Parametry można zmieniać tylko w przygotowaniu. Zmiana rozmiaru kadry losuje od nowa kadry
@@ -38,7 +33,7 @@ public static class SeasonEndpoints
             var uid = principal.Uid();
             await using var transaction = await db.Database.BeginTransactionAsync();
             var season = await db.Seasons.FirstOrDefaultAsync(s => s.Id == id && s.League.OrganizerId == uid && s.Status == "preparation");
-            if (season is null) return SecurityExtensions.NotAllowed();
+            if (season is null) return NotAllowed();
             var squadChanged = (season.TeamSize, season.BenchSize) != (request.TeamSize, request.BenchSize);
             Fill(season, request);
             await db.SaveChangesAsync();
@@ -54,7 +49,7 @@ public static class SeasonEndpoints
         user.MapPost("/seasons/{id:long}/advance", async (long id, ClaimsPrincipal principal, AppDb db) =>
         {
             var uid = principal.Uid();
-            return SecurityExtensions.Done(await db.Seasons
+            return Done(await db.Seasons
                 .Where(s => s.Id == id && s.League.OrganizerId == uid && s.Status != "finished")
                 .ExecuteUpdateAsync(set => set.SetProperty(s => s.Status, s => s.Status == "preparation" ? "ongoing" : "finished")));
         });
@@ -81,13 +76,13 @@ public static class SeasonEndpoints
                     int won = played.Count(r => r.For > r.Against), drawn = played.Count(r => r.For == r.Against), lost = played.Count - won - drawn;
                     return new
                     {
-                        id = team.Key.Id, name = team.Key.Name, played = played.Count, won, drawn, lost,
+                        team.Key.Id, team.Key.Name, played = played.Count, won, drawn, lost,
                         goalsFor = played.Sum(r => r.For), goalsAgainst = played.Sum(r => r.Against),
                         points = won * season.PointsWin + drawn * season.PointsDraw + lost * season.PointsLoss
                     };
                 })
                 .OrderByDescending(r => r.points).ThenByDescending(r => r.goalsFor - r.goalsAgainst)
-                .ThenByDescending(r => r.goalsFor).ThenBy(r => r.name);
+                .ThenByDescending(r => r.goalsFor).ThenBy(r => r.Name);
             return Results.Ok(table);
         });
     }

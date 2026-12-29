@@ -2,7 +2,7 @@
 
 Prosta aplikacja do prowadzenia amatorskich lig sportowych: ligi, sezony, drużyny, składy, terminarz, wyniki i automatycznie liczona tabela.
 
-**Technologie:** ASP.NET Core Minimal API (.NET 10) + Entity Framework Core (provider Pomelo), MySQL 8 / MariaDB, frontend HTML/CSS/JS bez frameworków.
+**Technologie:** ASP.NET Core Minimal API (.NET 10) + Entity Framework Core (provider Pomelo), MySQL 8 / MariaDB, frontend HTML/CSS/JS z lit-html (bez kroku budowania).
 
 ## Uruchomienie
 
@@ -49,19 +49,20 @@ users ──< notifications   (powiadomienia informacyjne)
 
 ## Frontend (`src/LeagueHub.Api/wwwroot/js`)
 
-Natywne moduły ES, bez frameworków i bez kroku budowania. Punkt wejścia to `main.js`, który tworzy obiekty i łączy je ze sobą.
+Natywne moduły ES bez kroku budowania. Jedyna biblioteka to [lit-html](https://lit.dev/docs/libraries/standalone-templates/)
+(`lib/lit-html.js`, ok. 7 KB, w repozytorium): szablony HTML z automatycznym escapowaniem i obsługą zdarzeń (`@click`).
 
 ```text
-core/      ApiClient (fetch + błędy), dom ($, esc), format (daty), constants
-state/     AppState — cały stan aplikacji i zapytania o niego (uprawnienia, wyszukiwanie)
-services/  DataLoader (API → stan → widok), NotificationPoller (powiadomienia co 30 s)
-views/     widok na każdy panel (View → HeaderView, LeaguesView, …), AppView je składa
-ui/        FormDialog (formularz z opisu pól), AuthDialog, Notifier, ActionDispatcher
-actions/   kontrolery akcji przycisków data-action: Session, League, Team, Game, OwnTeam, Notification
+main.js    punkt wejścia: który panel w którym elemencie strony, odświeżanie powiadomień co 30 s
+store.js   stan aplikacji, uprawnienia i reload() — pobranie danych i narysowanie strony
+api.js     fetch + błędy
+ui.js      wspólne szablony (przycisk, wiersz, lista, panel), akcje i komunikaty
+form.js    openForm(tytuł, pola, zapis): formularz w oknie dialogowym z opisu pól
+panels/    account, leagues, games, teams, notifications: akcje i widok w jednym pliku
 ```
 
-Przepływ: kliknięcie elementu z `data-action` → `ActionDispatcher` → handler kontrolera → `ApiClient` →
-`DataLoader.reload()` → `AppView.render()`. Widoki tylko rysują HTML ze stanu i niczego nie pobierają.
+Przepływ: kliknięcie → funkcja w pliku panelu → `api()` → `reload()` → ponowne narysowanie paneli ze stanu
+(lit-html zmienia tylko te fragmenty strony, które się różnią). Poprawność danych sprawdza serwer.
 
 ## Generator terminarza
 
@@ -101,7 +102,7 @@ Każdy zalogowany użytkownik może w panelu **„Moje drużyny”** założyć 
 - Właściciel widzi oczekujące zaproszenia w składzie i może je wycofać. Może też usuwać zawodników, zmieniać nazwę i usunąć drużynę.
 - Zawodnik może sam opuścić drużynę. Skład widzą tylko członkowie drużyny.
 
-### Dołączanie do ligi i usuwanie z ligi (`Endpoints/LeagueInvitationEndpoints.cs`)
+### Dołączanie do ligi i usuwanie z ligi (`Endpoints/LeagueInvitationEndpoints.cs`, `Endpoints/TeamEndpoints.cs`)
 
 - Organizator w panelu „Drużyny” klika **Zaproś drużynę spoza ligi**. Wpisuje nazwę użytkownika kapitana, czyli właściciela drużyny,
   i wybiera jedną z jego drużyn. Kapitan dostaje zaproszenie do ligi w powiadomieniach.
@@ -163,5 +164,5 @@ zakończony sezon jest tylko do odczytu; zmiana stanu tylko do przodu.
 - Sesja: cookie `HttpOnly`, `SameSite=Strict`, `Secure` przy HTTPS; API przyjmuje tylko JSON → ochrona przed CSRF.
 - Logowanie w stałym czasie (brak wycieku, czy konto istnieje), limit 10 prób/min/IP dla logowania i rejestracji.
 - Uprawnienia sprawdzane na serwerze w zapytaniach EF Core, zwykle w warunku tego samego UPDATE/DELETE co zmiana; zapytania są parametryzowane.
-- Nagłówki: CSP `default-src 'self'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`; frontend escapuje dane.
+- Nagłówki: CSP `default-src 'self'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`; lit-html escapuje dane.
 - Hasło do bazy tylko w zmiennej środowiskowej. Na produkcji uruchom za reverse proxy z HTTPS.

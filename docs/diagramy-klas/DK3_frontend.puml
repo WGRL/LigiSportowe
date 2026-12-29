@@ -1,0 +1,132 @@
+@startuml DK3_frontend
+title Diagram klas: struktura frontendu (moduły ES)
+hide empty members
+skinparam nodesep 35
+skinparam ranksep 60
+
+note as N
+  Frontend nie używa klas: każdy element to moduł ES (plik .js).
+  + eksportowane, - prywatne (wybrane)
+end note
+
+class main <<module>> {
+  -panels : selektor → funkcja widoku
+  -renderAll()
+}
+
+package panels {
+  class account <<module>> {
+    +accountButtons()
+    +summary()
+    -login(title, username)
+    -register()
+    -editProfile()
+    -logout()
+  }
+  class notifications <<module>> {
+    +notificationsButton()
+    +notificationList()
+    -openNotifications()
+    -invitation(url, i, title, text, selection, message)
+  }
+  class leagues <<module>> {
+    +leaguesPanel()
+    +leaguePanel()
+    +standingsPanel()
+    -leagueForm(title, league, save)
+    -seasonForm(title, season, save)
+    -advanceSeason(season)
+  }
+  class games <<module>> {
+    +schedulePanel()
+    +resultsPanel()
+    -gameForm(title, game, save)
+    -setResult(g)
+    -generateSchedule()
+    -drawLineup(g, teamId, question)
+    -editLineup(g, teamId, teamName)
+  }
+  class teams <<module>> {
+    +teamsPanel()
+    +ownTeamsPanel()
+    -newTeam()
+    -inviteTeam()
+    -invitePlayer(url, team)
+    -newOwnTeam()
+  }
+}
+
+class form <<module>> {
+  +openForm(title, fields, save, options)
+  +nameField(value, extra)
+  -read(f, text)
+}
+
+class ui <<module>> {
+  +$(selector)
+  +formatDate(value)
+  +formatSquad(season)
+  +notify(message, success)
+  +run(action)
+  +change(method, url, body) : Promise
+  +remove(question, url, message) : Promise
+  +btn() / plusBtn() / pill() / person()
+  +row() / list() / panel()
+}
+
+class store <<module>> {
+  +state : State
+  +isOrganizer() : boolean
+  +canManageTeam(id) : boolean
+  +isMyLeague(l) : boolean
+  +onRender(fn)
+  +reload() : Promise
+  +select(changes) : Promise
+  +toggle(key, id) : Promise
+}
+
+class State <<object>> {
+  loading, failed : boolean
+  filter : { query, mine }
+  sel : { league, season, team, game, ownTeam }
+  user, templates, notifications
+  leagues, league, seasons, season
+  teams, myTeams, ownTeams, invitedTeams
+  games, standings, lineup
+  roster, rosterInvitations, ownRoster
+}
+
+class api <<module>> {
+  +api(url, method, body) : Promise
+}
+
+class "lit-html" as lit <<biblioteka>> {
+  +html
+  +nothing
+  +render(template, container)
+}
+
+main ..> panels : rysuje widoki
+main ..> store : onRender, reload
+main ..> ui
+main ..> api
+main ..> lit : render
+
+account ..> notifications : notificationsButton
+account ..> form
+leagues ..> form
+games ..> form
+teams ..> form
+panels ..> ui : szablony, akcje
+panels ..> store : stan, uprawnienia
+panels ..> api
+
+form ..> ui
+form ..> store : reload
+form ..> lit : render
+ui ..> store : reload
+ui ..> api
+ui ..> lit : html, nothing
+store *-- State
+store ..> api
+@enduml

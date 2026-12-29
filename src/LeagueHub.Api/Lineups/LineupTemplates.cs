@@ -45,23 +45,15 @@ public static class LineupSelector
     public static IReadOnlyList<LineupPick> Select(
         IEnumerable<SquadCandidate> candidates, SquadSize size, LineupStrategy strategy, Random random)
     {
-        var shuffled = candidates.Select(c => (Candidate: c, Tiebreak: random.Next())).ToList();
-        IOrderedEnumerable<(SquadCandidate Candidate, int Tiebreak)> ordered = strategy.Id switch
+        var captainFirst = candidates.OrderByDescending(c => c.IsCaptain);
+        var ordered = strategy.Id switch
         {
-            "rotation" => shuffled.OrderBy(x => x.Candidate.Starts).ThenBy(x => x.Candidate.Appearances),
-            "regulars" => shuffled.OrderByDescending(x => x.Candidate.Starts).ThenByDescending(x => x.Candidate.Appearances),
-            "seniority" => shuffled.OrderBy(x => x.Candidate.JoinedAt),
-            _ => shuffled.OrderBy(_ => 0)
+            "rotation" => captainFirst.ThenBy(c => c.Starts).ThenBy(c => c.Appearances),
+            "regulars" => captainFirst.ThenByDescending(c => c.Starts).ThenByDescending(c => c.Appearances),
+            "seniority" => captainFirst.ThenBy(c => c.JoinedAt),
+            _ => captainFirst
         };
-
-        var squad = ordered.ThenBy(x => x.Tiebreak).Select(x => x.Candidate).ToList();
-        var captain = squad.FindIndex(c => c.IsCaptain);
-        if (captain > 0)
-        {
-            var c = squad[captain];
-            squad.RemoveAt(captain);
-            squad.Insert(0, c);
-        }
+        var squad = ordered.ThenBy(_ => random.Next()).ToList();
 
         if (size.Starters is not { } starters)
             return squad.Select((c, i) => new LineupPick(c.UserId, true, i + 1)).ToList();

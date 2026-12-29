@@ -1,11 +1,6 @@
-using System.Security.Claims;
 using System.Text.RegularExpressions;
-using LeagueHub.Api.Contracts;
-using LeagueHub.Api.Data;
-using LeagueHub.Api.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.EntityFrameworkCore;
 
 namespace LeagueHub.Api.Endpoints;
 
@@ -21,7 +16,7 @@ public static class AuthEndpoints
                 return Results.Ok(new { authenticated = false });
             var uid = principal.Uid();
             return Results.Ok(await db.Users.Where(u => u.Id == uid)
-                .Select(u => new { authenticated = true, id = u.Id, username = u.Username, displayName = u.DisplayName })
+                .Select(u => new { authenticated = true, u.Id, u.Username, u.DisplayName })
                 .FirstAsync());
         });
 
@@ -30,11 +25,11 @@ public static class AuthEndpoints
             var name = credentials.Username?.Trim() ?? "";
             var displayName = credentials.DisplayName?.Trim() ?? name;
             if (!Regex.IsMatch(name, "^[A-Za-z0-9_.-]{3,32}$"))
-                return SecurityExtensions.Bad("Nazwa użytkownika: 3–32 znaki (litery, cyfry, . _ -).");
+                return Bad("Nazwa użytkownika: 3–32 znaki (litery, cyfry, . _ -).");
             if (!Check.Len(displayName, 1, 100))
-                return SecurityExtensions.Bad("Nazwa wyświetlana: 1–100 znaków.");
-            if (!SecurityExtensions.IsStrongPassword(credentials.Password))
-                return SecurityExtensions.Bad("Hasło: co najmniej 8 znaków, w tym 1 wielka litera i 1 cyfra.");
+                return Bad("Nazwa wyświetlana: 1–100 znaków.");
+            if (!IsStrongPassword(credentials.Password))
+                return Bad("Hasło: co najmniej 8 znaków, w tym 1 wielka litera i 1 cyfra.");
             db.Users.Add(new User { Username = name, DisplayName = displayName, PasswordHash = BCrypt.Net.BCrypt.HashPassword(credentials.Password, 12) });
             await db.SaveChangesAsync();   // zajęta nazwa → unikalny indeks → 409 (Program.cs)
             return Results.Created();
@@ -43,7 +38,7 @@ public static class AuthEndpoints
         user.MapPut("/auth/profile", async (DisplayNameReq request, ClaimsPrincipal principal, AppDb db) =>
         {
             var uid = principal.Uid();
-            return SecurityExtensions.Done(await db.Users.Where(u => u.Id == uid)
+            return Done(await db.Users.Where(u => u.Id == uid)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, request.DisplayName!.Trim())),
                 "Nie udało się zaktualizować nazwy wyświetlanej.");
         });

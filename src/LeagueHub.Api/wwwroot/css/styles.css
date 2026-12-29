@@ -271,12 +271,6 @@ h2 {
   font-size: 1.05rem;
 }
 
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .summary-card {
   overflow: hidden;
   background: var(--surface);
@@ -353,11 +347,6 @@ h2 {
 
 .icon-button:hover {
   border-color: var(--accent);
-}
-
-.icon-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
 }
 
 .empty-state {
@@ -462,11 +451,6 @@ h2 {
   font-size: 1.25rem;
 }
 
-.dialog-copy {
-  margin: 8px 0 22px;
-  color: var(--muted);
-}
-
 .form {
   display: grid;
   gap: 14px;
@@ -507,10 +491,6 @@ h2 {
   color: var(--danger);
   font-size: 0.86rem;
   text-transform: none;
-}
-
-.form-message.success {
-  color: var(--accent);
 }
 
 .dialog-switch {
@@ -673,11 +653,7 @@ h2 {
   padding-right: 4px;
 }
 
-/* Tabela przewija się w kontenerze listy; nagłówek kolumn zostaje widoczny. */
-.scroll-list .table-wrap {
-  overflow: visible;
-}
-
+/* Nagłówek kolumn zostaje widoczny przy przewijaniu listy. */
 .scroll-list .table th {
   position: sticky;
   top: 0;
@@ -713,7 +689,6 @@ h2 {
 }
 
 .table-wrap {
-  overflow-x: auto;
   padding-top: 8px;
 }
 
@@ -847,18 +822,6 @@ h2 {
   margin-left: 0;
 }
 
-.form label.checkbox {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.form .checkbox input {
-  width: auto;
-  min-height: 0;
-  accent-color: var(--accent);
-}
-
 .notice.notice-success {
   color: var(--on-accent);
   background: var(--accent);
@@ -894,7 +857,7 @@ h2 {
   margin-bottom: 16px;
 }
 
-.invitation {
+#notifications-list .list-item {
   flex-wrap: wrap;
 }
 

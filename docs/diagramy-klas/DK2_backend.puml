@@ -1,0 +1,161 @@
+@startuml DK2_backend
+title Diagram klas: struktura backendu
+hide empty members
+left to right direction
+skinparam nodesep 25
+skinparam ranksep 90
+
+package Endpoints {
+  class AuthEndpoints <<static>> {
+    +Map(api, auth, user)
+  }
+  class LeagueEndpoints <<static>> {
+    +Map(api, user)
+    -Fill(League, LeagueReq)
+  }
+  class SeasonEndpoints <<static>> {
+    +Map(api, user)
+    -Fill(Season, SeasonReq)
+  }
+  class GameEndpoints <<static>> {
+    +Map(api, user)
+    -EditableLineup(db, gameId, uid, teamId) : IQueryable<Game>
+    -Fill(Game, GameReq)
+  }
+  class TeamEndpoints <<static>> {
+    +Map(user)
+    -FindInvitation(db, id, uid) : Task<PlayerInvitation?>
+  }
+  class IndependentTeamEndpoints <<static>> {
+    +Map(user)
+  }
+  class LeagueInvitationEndpoints <<static>> {
+    +Map(user)
+  }
+  class NotificationEndpoints <<static>> {
+    +Map(user)
+  }
+}
+
+package Scheduling {
+  class RoundRobin <<static>> {
+    +Systems : IReadOnlyList<ScheduleSystem>
+    +System(id) : ScheduleSystem?
+    +Generate(teams, legs) : IReadOnlyList<Fixture>
+    +WithoutExisting(fixtures, existing, firstRound) : IReadOnlyList<Fixture>
+  }
+  class ScheduleSystem <<record>> {
+    Id : string
+    Name : string
+    Description : string
+    Legs : int
+  }
+  class Fixture <<record>> {
+    Round : int
+    HomeTeamId : long
+    AwayTeamId : long
+  }
+}
+
+package Lineups {
+  class LineupService <<static>> {
+    +Draw(db, gameId, teamId, strategyOverride) : Task
+    +Set(db, gameId, teamId, starters, substitutes) : Task
+  }
+  class LineupSelector <<static>> {
+    +Select(candidates, size, strategy, random) : IReadOnlyList<LineupPick>
+  }
+  class LineupTemplates <<static>> {
+    +Strategies : IReadOnlyList<LineupStrategy>
+    +DefaultStrategy : string
+    +Strategy(id) : LineupStrategy?
+  }
+  class LineupStrategy <<record>> {
+    Id : string
+    Name : string
+    Description : string
+  }
+  class SquadSize <<record>> {
+    Starters : int?
+    Substitutes : int?
+  }
+  class SquadCandidate {
+    UserId : long
+    IsCaptain : bool
+    JoinedAt : DateTime
+    Starts : long
+    Appearances : long
+  }
+  class LineupPick <<record>> {
+    UserId : long
+    Starter : bool
+    Slot : int
+  }
+}
+
+package Data {
+  class AppDb {
+    +DbSet dla każdej encji (zob. DK1)
+    +Notify(recipients, message)
+  }
+  class Permissions <<static>> {
+    +ManagedBy(teams, uid) : IQueryable<Team>
+  }
+}
+class DbContext <<EF Core>>
+
+package Contracts {
+  interface IValid {
+    +Error() : string?
+  }
+  class "Żądania *Req" as Requests <<record>> {
+    LeagueReq, SeasonReq, NameReq,
+    GameReq, ScheduleReq, ResultReq,
+    DrawReq, LineupReq, PlayerReq,
+    LeagueInviteReq, DisplayNameReq
+  }
+  class Check <<static>> {
+    +Len(value, min, max) : bool
+    +Text(value) : string?
+  }
+}
+
+package Infrastructure {
+  class ValidationFilter {
+    +InvokeAsync(context, next)
+  }
+  class SecurityExtensions <<static>> {
+    +Uid(user) : long
+    +Bad(message) : IResult
+    +Conflict(message) : IResult
+    +NotAllowed(message) : IResult
+    +Done(changed, message) : IResult
+    +IsStrongPassword(password) : bool
+  }
+}
+interface IEndpointFilter <<ASP.NET Core>>
+
+DbContext <|-- AppDb
+IEndpointFilter <|.. ValidationFilter
+IValid <|.. Requests
+ValidationFilter ..> IValid : sprawdza
+Requests ..> Check
+
+GameEndpoints ..> RoundRobin
+GameEndpoints ..> LineupService
+SeasonEndpoints ..> LineupService
+TeamEndpoints ..> Permissions
+RoundRobin ..> ScheduleSystem
+RoundRobin ..> Fixture
+LineupService ..> LineupSelector
+LineupService ..> AppDb
+LineupSelector ..> SquadCandidate
+LineupSelector ..> SquadSize
+LineupSelector ..> LineupPick
+LineupTemplates ..> LineupStrategy
+LineupService ..> LineupTemplates
+
+Endpoints ..> AppDb : zapytania i zapis
+Endpoints ..> Requests : dane żądania
+Endpoints ..> SecurityExtensions : odpowiedzi
+@enduml

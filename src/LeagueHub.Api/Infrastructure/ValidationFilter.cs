@@ -1,5 +1,3 @@
-using LeagueHub.Api.Contracts;
-
 namespace LeagueHub.Api.Infrastructure;
 
 public sealed class ValidationFilter : IEndpointFilter
@@ -10,6 +8,6 @@ public sealed class ValidationFilter : IEndpointFilter
             .FirstOrDefault(message => message is not null);
         return error is null
             ? next(context)
-            : ValueTask.FromResult<object?>(SecurityExtensions.Bad(error));
+            : ValueTask.FromResult<object?>(Bad(error));
     }
 }
